@@ -1,0 +1,7 @@
+{
+  "compilerUrl": ".",  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  }
+}
