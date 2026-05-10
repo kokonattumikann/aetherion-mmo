@@ -1115,6 +1115,20 @@ function updateMonsters() {
 
   // ===== actions =====
   function basicAttack() {
+    // FIX59_BASIC_ATTACK_COOLDOWN
+    const stFix59 = stateRef.current;
+    const pFix59 = stFix59?.player;
+    const nowFix59 = Date.now();
+    const cdMsFix59 = 480;
+    if (pFix59 && pFix59.basicAttackReadyAt && nowFix59 < pFix59.basicAttackReadyAt) {
+      if (!pFix59.lastBasicAttackCdTextAt || nowFix59 - pFix59.lastBasicAttackCdTextAt > 350) {
+        pFix59.lastBasicAttackCdTextAt = nowFix59;
+        spawnFloatingText(stFix59, pFix59.x, pFix59.y - 42, "CD", "#94a3b8");
+      }
+      return;
+    }
+    if (pFix59) pFix59.basicAttackReadyAt = nowFix59 + cdMsFix59;
+
     const s = stateRef.current; const p = s.player;
     if (s.tick % 8 !== 0) return;
     const { x: vx, y: vy } = dirVec(p.dir);
