@@ -691,40 +691,23 @@ function MMO() {
         st.spawnWarnings = st.spawnWarnings || [];
         st.spawnWarnings.push({ id: msg.id, x: msg.x, y: msg.y, until: Date.now() + (msg.ms || 3000) });
       }
-      if (msg.type === "reward" && st) { const p = st.player; p.exp += msg.exp || 0; p.gold += msg.gold || 0; spawnFloatingText(st, p.x, p.y - 55, "+" + (msg.exp || 0) + "EXP +" + (msg.gold || 0) + "G", "#ffd700"); while (p.exp >= p.expToNext) { p.exp -= p.expToNext; p.level++; p.expToNext = Math.floor(p.expToNext * 1.5); p.maxHp += 12; p.hp = p.maxHp; p.maxMp += 8; p.mp = p.maxMp; p.atk += 3; p.def += 2; } }
-      if (msg.type === "chestReward" && st) {
-        // FIX22_CHEST_WEAPON_REWARD
-        if (msg.reward?.kind === "weapon") {
-          const weapon = WEAPON_TYPES[msg.reward.weaponIndex || 0] || WEAPON_TYPES[0];
-          addInventoryItemFix22(st, weapon, 1);
-          spawnFloatingText(st, st.player.x, st.player.y - 65, weapon.name + " GET", "#fbbf24");
-        }
-        // FIX20_CHEST_REWARD_TEXT
-        if (msg.reward?.kind === "gold") spawnFloatingText(st, st.player.x, st.player.y - 65, "+" + (msg.reward.gold || 0) + "G", "#ffd700");
-        if (msg.reward?.kind === "item") { const itemNameFix20 = ITEM_TYPES[msg.reward.itemIndex || 0]?.name || "ITEM"; spawnFloatingText(st, st.player.x, st.player.y - 65, itemNameFix20 + " GET", "#4ade80"); } if (msg.reward?.kind === "gold") st.player.gold += msg.reward.gold || 0; if (msg.reward?.kind === "item") { const item = ITEM_TYPES[msg.reward.itemIndex || 0]; if (item) addItemToInventory(st, item, msg.reward.qty || 1); } }
-      if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc = st.chests.find((x) => String(x.id) === String(msg.chestId)); if (cc) cc.opened = true; }
+if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc = st.chests.find((x) => String(x.id) === String(msg.chestId)); if (cc) cc.opened = true; }
 
       // SERVER_WORLD_RECEIVE_V2
       if ((msg.type === "welcome" || msg.type === "state") && st) applyServerWorld(msg);
       if (msg.type === "monsterState" && msg.monster && st) { const mm = st.monsters?.find((x) => String(x.id) === String(msg.monster.id)); if (mm) { const old = mm.hp; mm.hp = msg.monster.hp; mm.alive = msg.monster.alive; mm.x = msg.monster.x; mm.y = msg.monster.y; mm.tx = msg.monster.x; mm.ty = msg.monster.y; mm.hurt = 12; mm._lastHp = msg.monster.hp; if (typeof msg.dmg === "number" && msg.dmg > 0) spawnFloatingText(st, mm.x, mm.y - 24, "-" + msg.dmg, "#e2e8f0"); else if (old > mm.hp) spawnFloatingText(st, mm.x, mm.y - 24, "-" + Math.round(old - mm.hp), "#e2e8f0"); } }
-      if (msg.type === "reward" && st) { const p = st.player; p.exp += msg.exp || 0; p.gold += msg.gold || 0; spawnFloatingText(st, p.x, p.y - 55, "+" + (msg.exp || 0) + "EXP +" + (msg.gold || 0) + "G", "#ffd700"); while (p.exp >= p.expToNext) { p.exp -= p.expToNext; p.level++; p.expToNext = Math.floor(p.expToNext * 1.5); p.maxHp += 12; p.hp = p.maxHp; p.maxMp += 8; p.mp = p.maxMp; p.atk += 3; p.def += 2; } }
-      if (msg.type === "chestReward" && st) { if (msg.reward?.kind === "gold") st.player.gold += msg.reward.gold || 0; if (msg.reward?.kind === "item") { const item = ITEM_TYPES[msg.reward.itemIndex || 0]; if (item) addItemToInventory(st, item, msg.reward.qty || 1); } }
-      if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc = st.chests.find((x) => String(x.id) === String(msg.chestId)); if (cc) cc.opened = true; }
+if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc = st.chests.find((x) => String(x.id) === String(msg.chestId)); if (cc) cc.opened = true; }
 
       // SERVER_WORLD_RECEIVE_V3
       if ((msg.type === "welcome" || msg.type === "state") && st) applyServerWorld(msg);
       if (msg.type === "monsterState" && msg.monster && st && st.mode === "field") { const mm = st.monsters?.find((x)=>String(x.id)===String(msg.monster.id)); if (mm) { const old=mm.hp; mm.hp=msg.monster.hp; mm.alive=msg.monster.alive; mm.x=msg.monster.x; mm.y=msg.monster.y; mm.tx=msg.monster.x; mm.ty=msg.monster.y; mm.hurt=12; mm._lastHp=msg.monster.hp; const dd=typeof msg.dmg==="number"?msg.dmg:Math.max(0,Math.round(old-mm.hp)); if(dd>0) { spawnFloatingText(st,mm.x,mm.y-24,"-"+dd,"#e2e8f0"); spawnParticles(st, mm.x, mm.y, "#e2e8f0", 10); } /* FIX28_SYNC_HIT_PARTICLES */ } }
-      if (msg.type === "reward" && st) { const p=st.player; p.exp += msg.exp || 0; p.gold += msg.gold || 0; spawnFloatingText(st,p.x,p.y-55,"+"+(msg.exp||0)+"EXP +"+(msg.gold||0)+"G","#ffd700"); while(p.exp>=p.expToNext){p.exp-=p.expToNext;p.level++;p.expToNext=Math.floor(p.expToNext*1.5);p.maxHp+=12;p.hp=p.maxHp;p.maxMp+=8;p.mp=p.maxMp;p.atk+=3;p.def+=2;} }
-      if (msg.type === "chestReward" && st) { if (msg.reward?.kind === "gold") st.player.gold += msg.reward.gold || 0; if (msg.reward?.kind === "item") { const item=ITEM_TYPES[msg.reward.itemIndex||0]; if(item) addItemToInventory(st,item,msg.reward.qty||1); } }
-      if (msg.type === "chestOpen" && msg.chestId && st?.field?.chests) { const cc=st.field.chests.find((x)=>String(x.id)===String(msg.chestId)); if(cc) cc.opened=true; if(st.mode==="field"&&st.chests) { const c2=st.chests.find((x)=>String(x.id)===String(msg.chestId)); if(c2)c2.opened=true; } }
+if (msg.type === "chestOpen" && msg.chestId && st?.field?.chests) { const cc=st.field.chests.find((x)=>String(x.id)===String(msg.chestId)); if(cc) cc.opened=true; if(st.mode==="field"&&st.chests) { const c2=st.chests.find((x)=>String(x.id)===String(msg.chestId)); if(c2)c2.opened=true; } }
 
       // SERVER_WORLD_RECEIVE_FIX19
       if ((msg.type === "welcome" || msg.type === "state") && st) applyServerWorld(msg);
       if (msg.type === "monsterState" && msg.monster && st) { const mm = st.monsters?.find(x=>String(x.id)===String(msg.monster.id)); if (mm) { const old=mm.hp; mm.hp=msg.monster.hp; mm.alive=msg.monster.alive; mm.x=msg.monster.x; mm.y=msg.monster.y; mm.tx=msg.monster.x; mm.ty=msg.monster.y; mm.hurt=12; mm._lastHp=msg.monster.hp; const dd=typeof msg.dmg==="number"?msg.dmg:Math.max(0,Math.round(old-mm.hp)); if(dd>0) { spawnFloatingText(st,mm.x,mm.y-24,"-"+dd,"#e2e8f0"); spawnParticles(st, mm.x, mm.y, "#e2e8f0", 10); } /* FIX28_SYNC_HIT_PARTICLES */ } }
       if (msg.type === "playerDamage" && st) { const p=st.player; const dmg=msg.dmg||1; p.hp=Math.max(0,p.hp-dmg); p.invincible=45; spawnFloatingText(st,p.x,p.y-22,"-"+dmg,"#ef4444"); spawnParticles(st,p.x,p.y,"#ef4444",6); if(p.hp<=0&&!p.dead){p.dead=true; setTimeout(()=>setScreen("gameover"),250);} }
-      if (msg.type === "reward" && st) { const p=st.player; p.exp += msg.exp||0; p.gold += msg.gold||0; spawnFloatingText(st,p.x,p.y-55,"+"+(msg.exp||0)+"EXP +"+(msg.gold||0)+"G","#ffd700"); while(p.exp>=p.expToNext){p.exp-=p.expToNext;p.level++;p.expToNext=Math.floor(p.expToNext*1.5);p.maxHp+=12;p.hp=p.maxHp;p.maxMp+=8;p.mp=p.maxMp;p.atk+=3;p.def+=2;} }
-      if (msg.type === "chestReward" && st) { if(msg.reward?.kind==="gold") st.player.gold += msg.reward.gold||0; if(msg.reward?.kind==="item"){ const item=ITEM_TYPES[msg.reward.itemIndex||0]; if(item){ const ex=st.inventory.find(i=>i.name===item.name); if(ex) ex.qty += msg.reward.qty||1; else st.inventory.push({...item, qty: msg.reward.qty||1}); } } }
-      if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc=st.chests.find(x=>String(x.id)===String(msg.chestId)); if(cc) cc.opened=true; }
+if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc=st.chests.find(x=>String(x.id)===String(msg.chestId)); if(cc) cc.opened=true; }
 
       // FIX30_FX_RECEIVE
       if (msg.type === "attackFx" && st) {
@@ -773,6 +756,14 @@ function MMO() {
             spawnParticles(st, msg.x, msg.y, msg.color || "#fbbf24", Math.max(1, Math.min(30, Number(msg.count) || 10)));
           }
         }
+      }
+
+      // FIX57_REWARD_CHEST_SINGLE_HANDLER
+      if (msg.type === "reward" && st) {
+        applyRewardFix57(st, msg);
+      }
+      if (msg.type === "chestReward" && st) {
+        applyChestRewardFix57(st, msg);
       }
       if (msg.type === "chat" && st) {
         st.chat.push({ from: msg.from || "Player", text: msg.text || "" });
@@ -1443,6 +1434,77 @@ function monsterFromServer(sm, prev = null) {
   const hp = sm.hp ?? sm.maxHp ?? type.hp;
   return { id: sm.id, ...type, level: sm.level || 1, maxHp: sm.maxHp || type.hp, hp, x: sm.x || TILE, y: sm.y || TILE, tx: sm.x || TILE, ty: sm.y || TILE, alive: !!sm.alive, hurt: hp < oldHp ? 12 : (prev?.hurt || 0), slow: 0, dot: 0, moveTimer: 999999, serverOwned: true, _lastHp: hp, mode: sm.mode || "field" };
 }
+
+function applyRewardFix57(st, msg) {
+  if (!st || !msg) return;
+  const p = st.player;
+  const exp = Number(msg.exp || 0);
+  const gold = Number(msg.gold || 0);
+  p.exp += exp;
+  p.gold += gold;
+  if (exp || gold) spawnFloatingText(st, p.x, p.y - 55, "+" + exp + "EXP +" + gold + "G", "#ffd700");
+  while (p.exp >= p.expToNext) {
+    p.exp -= p.expToNext;
+    p.level++;
+    p.expToNext = Math.floor(p.expToNext * 1.5);
+    p.maxHp += 12;
+    p.hp = p.maxHp;
+    p.maxMp += 8;
+    p.mp = p.maxMp;
+    p.atk += 3;
+    p.def += 2;
+    spawnFloatingText(st, p.x, p.y - 75, "LEVEL UP!", "#a78bfa");
+  }
+}
+
+function addRewardItemFix57(st, item, qty = 1) {
+  if (!st || !item) return;
+  if (typeof addInventoryItemFix22 === "function") { addInventoryItemFix22(st, item, qty); return; }
+  if (typeof addItemToInventorySafe === "function") { addItemToInventorySafe(st, item, qty); return; }
+  if (typeof addItemToInventoryFix15 === "function") { addItemToInventoryFix15(st, item, qty); return; }
+  if (typeof addItemToInventory === "function") { addItemToInventory(st, item, qty); return; }
+  const ex = st.inventory.find((i) => i.name === item.name && i.type === item.type && (i.atk || 0) === (item.atk || 0));
+  if (ex && item.type !== "weapon") ex.qty = (ex.qty || 1) + qty;
+  else st.inventory.push({ ...item, qty });
+}
+
+function applyChestRewardFix57(st, msg) {
+  if (!st || !msg || !msg.reward) return;
+  const r = msg.reward;
+  const p = st.player;
+  const rewardKey = String(msg.chestId || "") + ":" + JSON.stringify(r);
+  if (!window.__chestRewardSeenFix57) window.__chestRewardSeenFix57 = {};
+  if (msg.chestId && window.__chestRewardSeenFix57[rewardKey]) return;
+  if (msg.chestId) window.__chestRewardSeenFix57[rewardKey] = Date.now();
+
+  if (r.kind === "gold") {
+    const gold = Number(r.gold || 0);
+    p.gold += gold;
+    spawnFloatingText(st, p.x, p.y - 65, "+" + gold + "G", "#ffd700");
+    return;
+  }
+  if (r.kind === "item") {
+    const item = ITEM_TYPES[r.itemIndex || 0] || ITEM_TYPES[0];
+    if (item) {
+      addRewardItemFix57(st, item, r.qty || 1);
+      spawnFloatingText(st, p.x, p.y - 65, item.name + " GET", "#4ade80");
+    }
+    return;
+  }
+  if (r.kind === "weapon") {
+    const weapon = WEAPON_TYPES[r.weaponIndex || 0] || WEAPON_TYPES[0];
+    if (weapon) {
+      addRewardItemFix57(st, weapon, 1);
+      spawnFloatingText(st, p.x, p.y - 65, weapon.name + " GET", "#fbbf24");
+    }
+    return;
+  }
+  if (r.item) {
+    addRewardItemFix57(st, r.item, r.item.qty || 1);
+    spawnFloatingText(st, p.x, p.y - 65, (r.item.name || "ITEM") + " GET", "#4ade80");
+  }
+}
+
 function applyServerWorld(msg) {
   const st = stateRef.current; if (!st) return;
   st.serverWorld = { ...(st.serverWorld || {}), ...msg };
