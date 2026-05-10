@@ -18,6 +18,7 @@
 // ============================================================
 
 // ====== constants ======
+const BASIC_ATTACK_CD_MS_FIX60 = 320; // FIX60: tune normal attack cooldown here (ms)
 const TILE = 40;
 const COLS = 30;
 const ROWS = 22;
@@ -890,6 +891,7 @@ if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc=st.chests.
         skills: p.skills.slice(0, 4).map((x) => ({ ...x })),
         inventory: s.inventory.map((x) => ({ ...x })),
         weapon: p.weapon ? { ...p.weapon } : null,
+        basicAttackReadyAt: p.basicAttackReadyAt || 0,
         chat: s.chat.slice(-10),
       });
     }
@@ -1115,22 +1117,18 @@ function updateMonsters() {
 
   // ===== actions =====
   function basicAttack() {
-    // FIX59_BASIC_ATTACK_COOLDOWN
-    const stFix59 = stateRef.current;
-    const pFix59 = stFix59?.player;
-    const nowFix59 = Date.now();
-    const cdMsFix59 = 480;
-    if (pFix59 && pFix59.basicAttackReadyAt && nowFix59 < pFix59.basicAttackReadyAt) {
-      if (!pFix59.lastBasicAttackCdTextAt || nowFix59 - pFix59.lastBasicAttackCdTextAt > 350) {
-        pFix59.lastBasicAttackCdTextAt = nowFix59;
-        spawnFloatingText(stFix59, pFix59.x, pFix59.y - 42, "CD", "#94a3b8");
-      }
+    // FIX60_BASIC_ATTACK_COOLDOWN_CHECK
+    const stFix60 = stateRef.current;
+    const pFix60 = stFix60?.player;
+    const nowFix60 = Date.now();
+    const cdMsFix60 = (typeof BASIC_ATTACK_CD_MS_FIX60 !== "undefined" ? BASIC_ATTACK_CD_MS_FIX60 : 360);
+    if (pFix60 && pFix60.basicAttackReadyAt && nowFix60 < pFix60.basicAttackReadyAt) {
       return;
     }
-    if (pFix59) pFix59.basicAttackReadyAt = nowFix59 + cdMsFix59;
+
 
     const s = stateRef.current; const p = s.player;
-    if (s.tick % 8 !== 0) return;
+    // FIX61: removed old tick gate; cooldown is time-based now.
     const { x: vx, y: vy } = dirVec(p.dir);
     const melee = p.class === "warrior" || p.class === "rogue" || p.class === "healer";
     if (melee) {
@@ -1145,6 +1143,7 @@ function updateMonsters() {
 // 3) 保存
 // ============================================================
 
+    if (pFix60) pFix60.basicAttackReadyAt = Date.now() + cdMsFix60; // FIX60_BASIC_ATTACK_START_CD
     const dmg = p.atk * 0.9 + randInt(-2, 3);
     spawnParticles(s, cx, cy, p.color, 6);
 
@@ -1176,7 +1175,8 @@ function updateMonsters() {
   // ranged basic
   const speed = p.class === "archer" ? 7.5 : 6.0;
   const color = p.class === "archer" ? "#a7f3d0" : "#f472b6";
-  const dmg = p.atk * (p.class === "archer" ? 0.75 : 0.85) + randInt(-2, 4);
+  if (pFix60) pFix60.basicAttackReadyAt = Date.now() + cdMsFix60; // FIX60_BASIC_ATTACK_START_CD
+    const dmg = p.atk * (p.class === "archer" ? 0.75 : 0.85) + randInt(-2, 4);
 
   s.projectiles.push({
     id: uid(),
@@ -2231,7 +2231,7 @@ return (
     <div />
   </div>
   <div style={{ pointerEvents: "auto", display: "grid", gridTemplateColumns: "repeat(2, 62px)", gap: 6, padding: 8, borderRadius: 16, background: "rgba(0,0,0,0.45)", border: "1px solid rgba(255,255,255,0.2)" }}>
-    <button style={{ ...mobileActionBtnStyle(), gridColumn: "1 / span 2", background: "rgba(239,68,68,0.82)" }} onPointerDown={(e) => { e.preventDefault(); basicAttack(); }}>ATK</button>
+    <button style={{ ...mobileActionBtnStyle(), gridColumn: "1 / span 2", background: "rgba(239,68,68,0.82)" }} onPointerDown={(e) => { e.preventDefault(); basicAttack(); }}>{ui?.basicAttackReadyAt && Date.now() < ui.basicAttackReadyAt ? `ATK ${Math.max(0, ((ui.basicAttackReadyAt - Date.now()) / 1000)).toFixed(1)}s` : "ATK"}{/* FIX60_ATTACK_BUTTON_CD_LABEL */}</button>
     <button style={mobileActionBtnStyle()} onPointerDown={(e) => { e.preventDefault(); useSkill(0); }}>S1</button>
     <button style={mobileActionBtnStyle()} onPointerDown={(e) => { e.preventDefault(); useSkill(1); }}>S2</button>
     <button style={mobileActionBtnStyle()} onPointerDown={(e) => { e.preventDefault(); useSkill(2); }}>S3</button>
