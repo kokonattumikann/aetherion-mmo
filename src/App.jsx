@@ -2011,6 +2011,32 @@ function renderMiniMap() {
   ctx.strokeRect(0, 0, w, h);
 }
 
+
+function mobileAttackCdInfoFix62(ui) {
+  const now = Date.now();
+  const readyAt = Number(ui?.basicAttackReadyAt || 0);
+  const cdMs = (typeof BASIC_ATTACK_CD_MS_FIX60 !== "undefined" ? BASIC_ATTACK_CD_MS_FIX60 : 320);
+  const remainMs = Math.max(0, readyAt - now);
+  return { active: remainMs > 0, text: remainMs > 0 ? (remainMs / 1000).toFixed(1) + "s" : "OK", ratio: remainMs > 0 ? remainMs / cdMs : 0 };
+}
+function mobileSkillCdInfoFix62(ui, idx) {
+  const sk = ui?.skills?.[idx];
+  const cd = Math.max(0, Number(sk?.cd || 0));
+  const maxCd = Math.max(1, Number(sk?.maxCd || sk?.cooldown || sk?.cooldownMax || sk?.baseCd || sk?.cdMax || sk?.cd || 1));
+  return { active: cd > 0, text: cd > 0 ? Math.ceil(cd / 60) + "s" : "OK", ratio: cd > 0 ? cd / maxCd : 0 };
+}
+function MobileCdBarFix62({ info, color = "#fbbf24" }) {
+  const pct = Math.max(0, Math.min(100, (info?.ratio || 0) * 100));
+  return (
+    <>
+      <div style={{ marginTop: 3, height: 4, borderRadius: 999, background: "rgba(255,255,255,0.18)", overflow: "hidden", width: "100%" }}>
+        <div style={{ height: "100%", width: pct + "%", background: info?.active ? color : "rgba(74,222,128,0.9)", borderRadius: 999, transition: "width 0.08s linear" }} />
+      </div>
+      <div style={{ marginTop: 2, fontSize: 10, lineHeight: "10px", color: info?.active ? "#fde68a" : "#bbf7d0", fontWeight: 900 }}>{info?.text || "OK"}</div>
+    </>
+  );
+}
+
 // ===== UI return =====
 if (screen === "title") {
   return (
@@ -2231,11 +2257,31 @@ return (
     <div />
   </div>
   <div style={{ pointerEvents: "auto", display: "grid", gridTemplateColumns: "repeat(2, 62px)", gap: 6, padding: 8, borderRadius: 16, background: "rgba(0,0,0,0.45)", border: "1px solid rgba(255,255,255,0.2)" }}>
-    <button style={{ ...mobileActionBtnStyle(), gridColumn: "1 / span 2", background: "rgba(239,68,68,0.82)" }} onPointerDown={(e) => { e.preventDefault(); basicAttack(); }}>{ui?.basicAttackReadyAt && Date.now() < ui.basicAttackReadyAt ? `ATK ${Math.max(0, ((ui.basicAttackReadyAt - Date.now()) / 1000)).toFixed(1)}s` : "ATK"}{/* FIX60_ATTACK_BUTTON_CD_LABEL */}</button>
-    <button style={mobileActionBtnStyle()} onPointerDown={(e) => { e.preventDefault(); useSkill(0); }}>S1</button>
-    <button style={mobileActionBtnStyle()} onPointerDown={(e) => { e.preventDefault(); useSkill(1); }}>S2</button>
-    <button style={mobileActionBtnStyle()} onPointerDown={(e) => { e.preventDefault(); useSkill(2); }}>S3</button>
-    <button style={mobileActionBtnStyle()} onPointerDown={(e) => { e.preventDefault(); useSkill(3); }}>S4</button>
+    <button style={{ ...mobileActionBtnStyle(), gridColumn: "1 / span 2", background: "rgba(239,68,68,0.82)", height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); basicAttack(); }}>
+      {/* FIX63_MOBILE_ATK_CD_BUTTON */}
+      <div style={{ fontSize: 13, lineHeight: "14px" }}>ATK</div>
+      <MobileCdBarFix62 info={mobileAttackCdInfoFix62(ui)} color="#f87171" />
+    </button>
+    <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); useSkill(0); }}>
+      {/* FIX63_MOBILE_S1_CD_BUTTON */}
+      <div style={{ fontSize: 13, lineHeight: "14px" }}>S1</div>
+      <MobileCdBarFix62 info={mobileSkillCdInfoFix62(ui, 0)} color={ui?.skills?.[0]?.color || "#a78bfa"} />
+    </button>
+    <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); useSkill(1); }}>
+      {/* FIX63_MOBILE_S2_CD_BUTTON */}
+      <div style={{ fontSize: 13, lineHeight: "14px" }}>S2</div>
+      <MobileCdBarFix62 info={mobileSkillCdInfoFix62(ui, 1)} color={ui?.skills?.[1]?.color || "#a78bfa"} />
+    </button>
+    <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); useSkill(2); }}>
+      {/* FIX63_MOBILE_S3_CD_BUTTON */}
+      <div style={{ fontSize: 13, lineHeight: "14px" }}>S3</div>
+      <MobileCdBarFix62 info={mobileSkillCdInfoFix62(ui, 2)} color={ui?.skills?.[2]?.color || "#a78bfa"} />
+    </button>
+    <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); useSkill(3); }}>
+      {/* FIX63_MOBILE_S4_CD_BUTTON */}
+      <div style={{ fontSize: 13, lineHeight: "14px" }}>S4</div>
+      <MobileCdBarFix62 info={mobileSkillCdInfoFix62(ui, 3)} color={ui?.skills?.[3]?.color || "#a78bfa"} />
+    </button>
   </div>
 </div>
 
