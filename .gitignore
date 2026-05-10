@@ -22,3 +22,12 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# local patch scripts / backups
+fix*.cjs
+*.bak*
+*.before_*
+restore_*.ps1
+restore_*.bat
+README_fix*.txt
+old_fixes/
