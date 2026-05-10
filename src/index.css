@@ -128,3 +128,57 @@
     @apply font-sans;
     }
 }
+
+/* ===== FIX58_MOBILE_BUTTON_NO_SELECT =====
+   Prevent iOS/Safari from selecting button text like U/L/R/D while using touch controls.
+   Keep inputs selectable for chat/name fields.
+*/
+html,
+body,
+#root,
+canvas {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+[role="button"],
+[aria-label],
+.mobile-control,
+.mobile-controls,
+.touch-control,
+.touch-controls,
+.joystick,
+.dpad,
+canvas {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+  touch-action: none;
+}
+
+button *,
+[role="button"] *,
+.mobile-control *,
+.mobile-controls *,
+.touch-control *,
+.touch-controls *,
+.joystick *,
+.dpad * {
+  -webkit-user-select: none !important;
+  user-select: none !important;
+  -webkit-touch-callout: none !important;
+}
+
+input,
+textarea,
+[contenteditable="true"] {
+  -webkit-user-select: text !important;
+  user-select: text !important;
+  -webkit-touch-callout: default !important;
+  touch-action: auto !important;
+}
+/* ===== END FIX58_MOBILE_BUTTON_NO_SELECT ===== */
