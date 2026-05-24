@@ -1112,6 +1112,13 @@ function updateMonsters() {
   }
 
   function spawnFloatingText(s, x, y, text, color) {
+  // FIX63_SUPPRESS_NEUTRAL_MINUS_ONE_TEXT
+  const textFix63 = String(text ?? "");
+  const colorFix63 = String(color ?? "").toLowerCase();
+  if ((textFix63 === "-1" || textFix63 === "−1") && !colorFix63.includes("ef4444") && !colorFix63.includes("f87171") && !colorFix63.includes("red")) {
+    return;
+  }
+
     s.floatingTexts.push({ x, y, text, color, life: 60, maxLife: 60, alpha: 1 });
   }
 
