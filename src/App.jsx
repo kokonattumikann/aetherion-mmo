@@ -1389,17 +1389,12 @@ function updateMonsters() {
   // ===== actions =====
   function basicAttack() {
 
-    const st = stateRef.current;
-    const p = st?.player;
-    if (p?.dead) return;
+    const s = stateRef.current;
+    const p = s?.player;
+    if (!p || p.dead) return;
     const now = Date.now();
     const cdMs = BASIC_ATTACK_CD_MS;
-    if (p && p.basicAttackReadyAt && now < p.basicAttackReadyAt) {
-      return;
-    }
-
-
-    const s = stateRef.current; const p = s.player;
+    if (p.basicAttackReadyAt && now < p.basicAttackReadyAt) return;
 
     const { x: vx, y: vy } = dirVec(p.dir);
     const melee = p.class === "warrior" || p.class === "rogue" || p.class === "healer";
