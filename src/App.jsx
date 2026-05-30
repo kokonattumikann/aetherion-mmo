@@ -1,4 +1,4 @@
-﻿import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 // ============================================================
 // Eternal Quest — v3.2 FULL (Single-file, copy-paste)
@@ -18,7 +18,10 @@
 // ============================================================
 
 // ====== constants ======
-const BASIC_ATTACK_CD_MS_FIX60 = 320; // FIX60: tune normal attack cooldown here (ms)
+const BASIC_ATTACK_CD_MS = 320;
+const SAVE_KEY = "eternalQuestSaveV1";
+const MAX_DUNGEON_FLOORS = 5;
+const DOWNED_GRACE_MS = 12000;
 const TILE = 40;
 const COLS = 30;
 const ROWS = 22;
@@ -120,17 +123,17 @@ const CLASSES = {
   healer: {
     name: "聖職者",
     color: "#fbbf24",
-    hp: 85,
-    mp: 120,
-    atk: 14,
-    def: 14,
-    spd: 3.5,
+    hp: 115,
+    mp: 180,
+    atk: 28,
+    def: 20,
+    spd: 4.2,
     icon: "✨",
     skills: [
-      { name: "治癒", mp: 18, cd: 150, unlock: 1, kind: "heal", power: 1.6, range: 0, color: "#4ade80" },
-      { name: "聖光", mp: 30, cd: 210, unlock: 4, kind: "aoe", power: 1.4, range: 3.2, color: "#fde68a" },
-      { name: "復活", mp: 70, cd: 720, unlock: 10, kind: "revive", power: 0, range: 0, color: "#fef08a" },
-      { name: "神域", mp: 85, cd: 780, unlock: 16, kind: "buff", power: 0, range: 0, color: "#fbbf24" },
+      { name: "治癒", mp: 10, cd: 80, unlock: 1, kind: "heal", power: 3.2, range: 7.0, color: "#4ade80" },
+      { name: "聖光", mp: 24, cd: 120, unlock: 1, kind: "aoe", power: 2.4, range: 4.3, color: "#fde68a" },
+      { name: "復活", mp: 40, cd: 360, unlock: 5, kind: "revive", power: 0, range: 7.0, color: "#fef08a" },
+      { name: "神域", mp: 60, cd: 420, unlock: 8, kind: "buff", power: 0, range: 7.0, color: "#fbbf24" },
     ],
   },
   rogue: {
@@ -157,6 +160,7 @@ const MONSTER_TYPES = [
   { name: "スケルトン", color: "#e2e8f0", hp: 70, atk: 18, def: 8, exp: 55, gold: 25, icon: "💀", size: 0.95, family: "skeleton" },
   { name: "オーガ", color: "#f97316", hp: 120, atk: 28, def: 15, exp: 110, gold: 50, icon: "👹", size: 1.15, family: "ogre" },
   { name: "ドラゴン", color: "#ef4444", hp: 300, atk: 55, def: 30, exp: 500, gold: 200, icon: "🐉", size: 1.35, family: "dragon" },
+  { name: "メタルスライム", color: "#cbd5e1", hp: 12, atk: 8, def: 60, exp: 900, gold: 80, icon: "💎", size: 0.62, family: "metal_slime", metal: true },
 ];
 
 const ITEM_TYPES = [
@@ -189,10 +193,10 @@ function tileAt(map, x, y) {
   return { valid: true, t: map[r][c], c, r };
 }
 function isPassableTile(t) { return !PASS_BLOCK.has(t); }
-function isProjectilePassableFix47(t) {
+function isProjectilePassable(t) {
   // Player movement cannot pass water, but projectiles should fly over river/water.
   const waterByNumber = t === 1;
-  const waterByEnum = (typeof TILE_TYPES !== "undefined" && TILE_TYPES && t === TILE_TYPES.WATER);
+  const waterByEnum = (t === TILE_TYPES.WATER);
   return isPassableTile(t) || waterByNumber || waterByEnum;
 }
 
@@ -273,12 +277,14 @@ function generateDungeonMap(seed = uid()) {
   return { map, entry: { x: entry.cx, y: entry.cy }, exit: { x: boss.cx, y: boss.cy } };
 }
 
-function spawnMonsters(map, mode = "field") {
+function spawnMonsters(map, mode = "field", floor = 1) {
   const monsters = [];
-  const count = mode === "dungeon" ? 18 : 22;
-  const pool = mode === "dungeon" ? MONSTER_TYPES.slice(0, 4) : MONSTER_TYPES;
+  const count = mode === "dungeon" ? 14 + floor * 3 : 22;
+  const normalPool = mode === "dungeon" ? MONSTER_TYPES.slice(0, 4) : MONSTER_TYPES.slice(0, 5);
+  const metal = MONSTER_TYPES[5];
   for (let i = 0; i < count; i++) {
-    const t = pool[randInt(0, pool.length - 1)];
+    const metalChance = mode === "dungeon" ? 0.05 + floor * 0.015 : 0.035;
+    const t = Math.random() < metalChance ? metal : normalPool[randInt(0, normalPool.length - 1)];
     let rx = 0, ry = 0;
     for (let k = 0; k < 240; k++) {
       rx = randInt(0, COLS - 1);
@@ -287,8 +293,8 @@ function spawnMonsters(map, mode = "field") {
       const ok = mode === "dungeon" ? tile === TILE_TYPES.DUNGEON_FLOOR : isPassableTile(tile) && tile !== TILE_TYPES.TOWN;
       if (ok) break;
     }
-    const lv = mode === "dungeon" ? randInt(3, 9) : randInt(1, 6);
-    const hpScale = 1 + lv * 0.12;
+    const lv = mode === "dungeon" ? randInt(2 + floor * 2, 6 + floor * 3) : randInt(1, 6);
+    const hpScale = t.metal ? 1 : 1 + lv * 0.12;
     monsters.push({
       id: uid(),
       ...t,
@@ -296,7 +302,9 @@ function spawnMonsters(map, mode = "field") {
       maxHp: Math.round(t.hp * hpScale),
       hp: Math.round(t.hp * hpScale),
       atk: Math.round(t.atk * (1 + lv * 0.08)),
-      def: Math.round(t.def * (1 + lv * 0.06)),
+      def: Math.round(t.def * (t.metal ? 1 : 1 + lv * 0.06)),
+      exp: Math.round(t.exp * (t.metal ? 1 + floor * 0.35 : 1 + (mode === "dungeon" ? floor * 0.12 : 0))),
+      gold: Math.round(t.gold * (1 + (mode === "dungeon" ? floor * 0.10 : 0))),
       x: rx * TILE + TILE / 2,
       y: ry * TILE + TILE / 2,
       tx: rx * TILE + TILE / 2,
@@ -335,16 +343,32 @@ function spawnChests(map, count = 6) {
   return chests;
 }
 
+function createDungeonFloor(floor = 1) {
+  const dg = generateDungeonMap(uid() + floor * 9973);
+  return {
+    floor,
+    map: dg.map,
+    entry: dg.entry,
+    exit: dg.exit,
+    monsters: spawnMonsters(dg.map, "dungeon", floor),
+    chests: spawnChests(dg.map, 5 + floor),
+  };
+}
+
 function spawnNPCPlayers() {
   const names = ["勇者アキラ", "魔法少女ミサキ", "鋼の剣士リュウ", "聖騎士ユイ", "暗黒騎士ケン"];
   const keys = Object.keys(CLASSES);
   return names.map((name, i) => {
     const cls = keys[i % keys.length];
+    const base = CLASSES[cls];
     return {
       id: uid(), name, class: cls,
       x: randInt(10, 20) * TILE + TILE / 2,
       y: randInt(5, 15) * TILE + TILE / 2,
       level: randInt(3, 15),
+      hp: base.hp,
+      maxHp: base.hp,
+      dead: false,
       moveTimer: randInt(30, 120),
       dir: randInt(0, 3),
       animFrame: 0,
@@ -482,8 +506,10 @@ function MMO() {
 
   const [screen, setScreen] = useState("title");
   const [playerName, setPlayerName] = useState("勇者");
+  const [nameDraft, setNameDraft] = useState("勇者");
   const [selectedClass, setSelectedClass] = useState(null);
   const [ui, setUi] = useState(null);
+  const [savedGame, setSavedGame] = useState(() => loadSavedGame());
   const [chatInput, setChatInput] = useState("");
   const [mute, setMute] = useState(false);
 
@@ -521,15 +547,24 @@ function MMO() {
   }, []);
 
   const initGame = useCallback(
-    (cls) => {
+    (cls, saved = null) => {
       const base = CLASSES[cls];
       const fieldMap = generateFieldMap();
       const skills = base.skills.map((sk) => ({ ...sk, cd: 0, maxCd: sk.cd }));
+      const savedPlayer = saved?.player || null;
+      const savedWeaponAtk = savedPlayer?.weapon?.atk || 0;
+      const loadMaxHp = Math.max(savedPlayer?.maxHp ?? base.hp, base.hp);
+      const loadMaxMp = Math.max(savedPlayer?.maxMp ?? base.mp, base.mp);
+      const loadAtk = Math.max(savedPlayer?.atk ?? (base.atk + savedWeaponAtk), base.atk + savedWeaponAtk);
+      const loadDef = Math.max(savedPlayer?.def ?? base.def, base.def);
+      const loadSpd = Math.max(savedPlayer?.spd ?? base.spd, base.spd);
 
       stateRef.current = {
         mode: "field",
         field: { map: fieldMap, monsters: spawnMonsters(fieldMap, "field"), chests: spawnChests(fieldMap, 5) },
         dungeon: null,
+        dungeonFloors: [],
+        dungeonLevel: 0,
         map: fieldMap,
         monsters: [],
         otherPlayers: [],
@@ -541,24 +576,24 @@ function MMO() {
         tick: 0,
         lastPortal: 0,
         player: {
-          name: playerName,
+          name: saved?.playerName || playerName,
           class: cls,
           color: base.color,
           icon: base.icon,
           x: 13 * TILE + TILE / 2,
           y: 10 * TILE + TILE / 2,
-          hp: base.hp,
-          maxHp: base.hp,
-          mp: base.mp,
-          maxMp: base.mp,
-          atk: base.atk,
-          def: base.def,
-          spd: base.spd,
-          level: 1,
-          exp: 0,
-          expToNext: 100,
-          gold: 150,
-          buffs: { defUp: 0, critUp: 0, evade: 0 },
+          hp: savedPlayer ? clamp(savedPlayer.hp ?? loadMaxHp, 1, loadMaxHp) : base.hp,
+          maxHp: loadMaxHp,
+          mp: savedPlayer ? clamp(savedPlayer.mp ?? loadMaxMp, 0, loadMaxMp) : base.mp,
+          maxMp: loadMaxMp,
+          atk: loadAtk,
+          def: loadDef,
+          spd: loadSpd,
+          level: savedPlayer?.level ?? 1,
+          exp: savedPlayer?.exp ?? 0,
+          expToNext: savedPlayer?.expToNext ?? 100,
+          gold: savedPlayer?.gold ?? 150,
+          buffs: { defUp: 0, critUp: 0, evade: 0, regen: 0, holyPower: 0 },
           skills,
           dir: DIR.DOWN,
           animFrame: 0,
@@ -567,9 +602,9 @@ function MMO() {
           dead: false,
           inTown: false,
           inShop: false,
-          weapon: null,
+          weapon: savedPlayer?.weapon ? { ...savedPlayer.weapon } : null,
         },
-        inventory: [{ ...ITEM_TYPES[0], qty: 3 }, { ...ITEM_TYPES[1], qty: 2 }],
+        inventory: saved?.inventory?.length ? saved.inventory.map((it) => ({ ...it })) : [{ ...ITEM_TYPES[0], qty: 3 }, { ...ITEM_TYPES[1], qty: 2 }],
       };
 
       stateRef.current.monsters = stateRef.current.field.monsters;
@@ -601,6 +636,44 @@ function MMO() {
   }, [screen, mute]);
 
 
+  function playerSyncPayload(type = "update") {
+    const st = stateRef.current;
+    if (!st?.player) return null;
+    const p = st.player;
+    return {
+      type,
+      id: onlineIdRef.current,
+      name: p.name,
+      class: p.class,
+      x: p.x,
+      y: p.y,
+      dir: p.dir,
+      level: p.level,
+      hp: p.hp,
+      maxHp: p.maxHp,
+      dead: !!p.dead,
+      dungeonLevel: st.mode === "dungeon" ? st.dungeonLevel || 1 : 0,
+      animFrame: p.animFrame,
+      mode: st.mode,
+    };
+  }
+
+  function applyPlayerName(nextName = nameDraft) {
+    const next = String(nextName || "").trim().slice(0, 16) || "勇者";
+    setPlayerName(next);
+    setNameDraft(next);
+    const st = stateRef.current;
+    if (st?.player) {
+      st.player.name = next;
+      saveGameSnapshot(st);
+      if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        const payload = playerSyncPayload("update");
+        if (payload) wsRef.current.send(JSON.stringify(payload));
+      }
+      spawnFloatingText(st, st.player.x, st.player.y - 52, "名前変更", "#93c5fd");
+    }
+  }
+
 
   // ONLINE_SYNC_EFFECT_V2
   useEffect(() => {
@@ -612,10 +685,9 @@ function MMO() {
     setOnlineStatus("connecting");
 
     const sendHello = () => {
-      const st = stateRef.current;
-      if (!st || ws.readyState !== WebSocket.OPEN) return;
-      const p = st.player;
-      ws.send(JSON.stringify({ type: "hello", id: onlineIdRef.current, name: p.name, class: p.class, x: p.x, y: p.y, dir: p.dir, level: p.level, animFrame: p.animFrame, mode: s.mode }) );
+      if (ws.readyState !== WebSocket.OPEN) return;
+      const payload = playerSyncPayload("hello");
+      if (payload) ws.send(JSON.stringify(payload));
     };
 
     ws.onopen = () => { setOnlineStatus("online"); sendHello(); };
@@ -627,11 +699,11 @@ function MMO() {
       const st = stateRef.current;
       if ((msg.type === "welcome" || msg.type === "state") && Array.isArray(msg.players)) {
         const next = {};
-        msg.players.forEach((pl) => { if (pl.id !== onlineIdRef.current) next[pl.id] = normalizeRemotePlayerFix21(pl); });
+        msg.players.forEach((pl) => { if (pl.id !== onlineIdRef.current) next[pl.id] = normalizeRemotePlayer(pl); });
         remotePlayersRef.current = next;
       }
       if (msg.type === "player" && msg.player && msg.player.id !== onlineIdRef.current) {
-        remotePlayersRef.current = { ...remotePlayersRef.current, [msg.player.id]: normalizeRemotePlayerFix21(msg.player) };
+        remotePlayersRef.current = { ...remotePlayersRef.current, [msg.player.id]: normalizeRemotePlayer(msg.player) };
       }
       if (msg.type === "leave" && msg.id) {
         const next = { ...remotePlayersRef.current };
@@ -679,9 +751,9 @@ function MMO() {
       if ((msg.type === "welcome" || msg.type === "state") && st) applyServerWorld(msg);
       if (msg.type === "monsterState" && msg.monster && st) { const mm = st.monsters?.find((x) => String(x.id) === String(msg.monster.id)); if (mm) { mm.hp = msg.monster.hp; mm.alive = msg.monster.alive; mm.x = msg.monster.x; mm.y = msg.monster.y; mm.hurt = 10; mm._lastHp = msg.monster.hp; } }
       if (msg.type === "itemDrop" && st) {
-        // FIX28_ITEM_DROP_RECEIVE
+
         const item = ITEM_TYPES[msg.itemIndex || 0] || ITEM_TYPES[0];
-        if (typeof addInventoryItemFix22 === "function") addInventoryItemFix22(st, item, msg.qty || 1);
+        if (typeof addInventoryItem === "function") addInventoryItem(st, item, msg.qty || 1);
         else {
           const ex = st.inventory.find((i) => i.name === item.name);
           if (ex) ex.qty += msg.qty || 1; else st.inventory.push({ ...item, qty: msg.qty || 1 });
@@ -701,16 +773,16 @@ if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc = st.chest
 
       // SERVER_WORLD_RECEIVE_V3
       if ((msg.type === "welcome" || msg.type === "state") && st) applyServerWorld(msg);
-      if (msg.type === "monsterState" && msg.monster && st && st.mode === "field") { const mm = st.monsters?.find((x)=>String(x.id)===String(msg.monster.id)); if (mm) { const old=mm.hp; mm.hp=msg.monster.hp; mm.alive=msg.monster.alive; mm.x=msg.monster.x; mm.y=msg.monster.y; mm.tx=msg.monster.x; mm.ty=msg.monster.y; mm.hurt=12; mm._lastHp=msg.monster.hp; const dd=typeof msg.dmg==="number"?msg.dmg:Math.max(0,Math.round(old-mm.hp)); if(dd>0) { spawnFloatingText(st,mm.x,mm.y-24,"-"+dd,"#e2e8f0"); spawnParticles(st, mm.x, mm.y, "#e2e8f0", 10); } /* FIX28_SYNC_HIT_PARTICLES */ } }
+      if (msg.type === "monsterState" && msg.monster && st && st.mode === "field") { const mm = st.monsters?.find((x)=>String(x.id)===String(msg.monster.id)); if (mm) { const old=mm.hp; mm.hp=msg.monster.hp; mm.alive=msg.monster.alive; mm.x=msg.monster.x; mm.y=msg.monster.y; mm.tx=msg.monster.x; mm.ty=msg.monster.y; mm.hurt=12; mm._lastHp=msg.monster.hp; const dd=typeof msg.dmg==="number"?msg.dmg:Math.max(0,Math.round(old-mm.hp)); if(dd>0) { spawnFloatingText(st,mm.x,mm.y-24,"-"+dd,"#e2e8f0"); spawnParticles(st, mm.x, mm.y, "#e2e8f0", 10); } } }
 if (msg.type === "chestOpen" && msg.chestId && st?.field?.chests) { const cc=st.field.chests.find((x)=>String(x.id)===String(msg.chestId)); if(cc) cc.opened=true; if(st.mode==="field"&&st.chests) { const c2=st.chests.find((x)=>String(x.id)===String(msg.chestId)); if(c2)c2.opened=true; } }
 
-      // SERVER_WORLD_RECEIVE_FIX19
+      
       if ((msg.type === "welcome" || msg.type === "state") && st) applyServerWorld(msg);
-      if (msg.type === "monsterState" && msg.monster && st) { const mm = st.monsters?.find(x=>String(x.id)===String(msg.monster.id)); if (mm) { const old=mm.hp; mm.hp=msg.monster.hp; mm.alive=msg.monster.alive; mm.x=msg.monster.x; mm.y=msg.monster.y; mm.tx=msg.monster.x; mm.ty=msg.monster.y; mm.hurt=12; mm._lastHp=msg.monster.hp; const dd=typeof msg.dmg==="number"?msg.dmg:Math.max(0,Math.round(old-mm.hp)); if(dd>0) { spawnFloatingText(st,mm.x,mm.y-24,"-"+dd,"#e2e8f0"); spawnParticles(st, mm.x, mm.y, "#e2e8f0", 10); } /* FIX28_SYNC_HIT_PARTICLES */ } }
-      if (msg.type === "playerDamage" && st) { const p=st.player; const dmg=msg.dmg||1; p.hp=Math.max(0,p.hp-dmg); p.invincible=45; spawnFloatingText(st,p.x,p.y-22,"-"+dmg,"#ef4444"); spawnParticles(st,p.x,p.y,"#ef4444",6); if(p.hp<=0&&!p.dead){p.dead=true; setTimeout(()=>setScreen("gameover"),250);} }
+      if (msg.type === "monsterState" && msg.monster && st) { const mm = st.monsters?.find(x=>String(x.id)===String(msg.monster.id)); if (mm) { const old=mm.hp; mm.hp=msg.monster.hp; mm.alive=msg.monster.alive; mm.x=msg.monster.x; mm.y=msg.monster.y; mm.tx=msg.monster.x; mm.ty=msg.monster.y; mm.hurt=12; mm._lastHp=msg.monster.hp; const dd=typeof msg.dmg==="number"?msg.dmg:Math.max(0,Math.round(old-mm.hp)); if(dd>0) { spawnFloatingText(st,mm.x,mm.y-24,"-"+dd,"#e2e8f0"); spawnParticles(st, mm.x, mm.y, "#e2e8f0", 10); } } }
+      if (msg.type === "playerDamage" && st) { const p=st.player; if (p.dead) return; const dmg=msg.dmg||1; p.hp=Math.max(0,p.hp-dmg); p.invincible=45; spawnFloatingText(st,p.x,p.y-22,"-"+dmg,"#ef4444"); spawnParticles(st,p.x,p.y,"#ef4444",6); if(p.hp<=0&&!p.dead) knockDownPlayer(st); }
 if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc=st.chests.find(x=>String(x.id)===String(msg.chestId)); if(cc) cc.opened=true; }
 
-      // FIX30_FX_RECEIVE
+
       if (msg.type === "attackFx" && st) {
         if ((msg.mode || "field") === (st.mode || "field") && msg.id !== onlineIdRef.current) {
           if (typeof msg.x === "number" && typeof msg.y === "number") spawnParticles(st, msg.x, msg.y, msg.color || "#e2e8f0", Math.max(8, Math.floor((msg.count || 12) * 0.6)));
@@ -730,7 +802,6 @@ if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc=st.chests.
       }
 
 
-      // FIX42_SKILL_PROJECTILE_RECEIVE
       if (msg.type === "skillProjectile" && st) {
         if ((msg.mode || "field") === (st.mode || "field") && msg.id !== onlineIdRef.current) {
           st.remoteProjectiles = st.remoteProjectiles || [];
@@ -750,7 +821,7 @@ if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc=st.chests.
         }
       }
 
-      // FIX46_PARTICLE_FX_RECEIVE
+
       if (msg.type === "particleFx" && st) {
         if ((msg.mode || "field") === (st.mode || "field") && msg.id !== onlineIdRef.current) {
           if (typeof msg.x === "number" && typeof msg.y === "number") {
@@ -759,12 +830,16 @@ if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc=st.chests.
         }
       }
 
-      // FIX57_REWARD_CHEST_SINGLE_HANDLER
+      if (msg.type === "supportSkill" && st) {
+        receiveSupportSkill(msg);
+      }
+
+
       if (msg.type === "reward" && st) {
-        applyRewardFix57(st, msg);
+        applyReward(st, msg);
       }
       if (msg.type === "chestReward" && st) {
-        applyChestRewardFix57(st, msg);
+        applyChestReward(st, msg);
       }
       if (msg.type === "chat" && st) {
         st.chat.push({ from: msg.from || "Player", text: msg.text || "" });
@@ -794,13 +869,44 @@ if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc=st.chests.
   function update() {
     const s = stateRef.current;
     const p = s.player;
-    if (p.dead) return;
     s.tick++;
+
+    if (p.dead) {
+      s.particles = s.particles.filter((pt) => pt.life > 0);
+      s.particles.forEach((pt) => { pt.x += pt.vx; pt.y += pt.vy; pt.vy += 0.08; pt.life--; pt.alpha = pt.life / pt.maxLife; });
+      s.floatingTexts = s.floatingTexts.filter((ft) => ft.life > 0);
+      s.floatingTexts.forEach((ft) => { ft.y -= 0.8; ft.life--; ft.alpha = ft.life / ft.maxLife; });
+      if (s.tick % 6 === 0 && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+        const payload = playerSyncPayload("update");
+        if (payload) wsRef.current.send(JSON.stringify(payload));
+      }
+      if (s.tick % 3 === 0) {
+        setUi({
+          mode: s.mode,
+          hp: p.hp, maxHp: p.maxHp,
+          mp: p.mp, maxMp: p.maxMp,
+          level: p.level,
+          exp: p.exp, expToNext: p.expToNext,
+          gold: p.gold,
+          inTown: p.inTown,
+          inShop: p.inShop,
+          skills: p.skills.slice(0, 4).map((x) => ({ ...x })),
+          inventory: s.inventory.map((x) => ({ ...x })),
+          weapon: p.weapon ? { ...p.weapon } : null,
+          basicAttackReadyAt: p.basicAttackReadyAt || 0,
+          chat: s.chat.slice(-10),
+        });
+      }
+      if (Date.now() - (p.deadAt || Date.now()) > DOWNED_GRACE_MS) setScreen("gameover");
+      return;
+    }
 
     p.skills.forEach((sk) => sk.cd > 0 && sk.cd--);
     if (p.buffs.defUp > 0) p.buffs.defUp--;
     if (p.buffs.critUp > 0) p.buffs.critUp--;
     if (p.buffs.evade > 0) p.buffs.evade--;
+    if (p.buffs.regen > 0) p.buffs.regen--;
+    if (p.buffs.holyPower > 0) p.buffs.holyPower--;
     if (p.invincible > 0) p.invincible--;
 
     const keys = keysRef.current;
@@ -835,7 +941,8 @@ if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc=st.chests.
     // portal
     if (s.tick - s.lastPortal > 40) {
       if (s.mode === "field" && here.t === TILE_TYPES.DUNGEON_ENTRANCE) { enterDungeon(); s.lastPortal = s.tick; !mute && sfxRef.current?.play("open"); }
-      if (s.mode === "dungeon" && here.t === TILE_TYPES.STAIRS_UP) { exitDungeon(); s.lastPortal = s.tick; !mute && sfxRef.current?.play("open"); }
+      if (s.mode === "dungeon" && here.t === TILE_TYPES.STAIRS_UP) { ascendDungeon(); s.lastPortal = s.tick; !mute && sfxRef.current?.play("open"); }
+      if (s.mode === "dungeon" && here.t === TILE_TYPES.STAIRS_DOWN) { descendDungeon(); s.lastPortal = s.tick; !mute && sfxRef.current?.play("open"); }
     }
 
     s.camera.x = clamp(p.x - BASE_W / 2, 0, COLS * TILE - BASE_W);
@@ -843,25 +950,26 @@ if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc=st.chests.
 
     if (s.tick % 180 === 0 && p.mp < p.maxMp) p.mp = Math.min(p.maxMp, p.mp + 5);
     if (p.inTown && s.tick % 60 === 0 && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + 8);
+    if (p.class === "healer" && s.tick % 90 === 0 && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + Math.max(4, Math.round(p.maxHp * 0.035)));
+    if (p.buffs.regen > 0 && s.tick % 45 === 0 && p.hp < p.maxHp) applyHealToTarget(s, p, Math.max(6, Math.round(p.maxHp * 0.05)), "#bbf7d0", false);
 
-    updateChestsFix15();
+    updateChests();
 
     updateMonsters();
     updateProjectiles();
 
 
-    // FIX42_REMOTE_PROJECTILE_UPDATE
     s.remoteProjectiles = (s.remoteProjectiles || []).filter((rp) => rp.life > 0);
     s.remoteProjectiles.forEach((rp) => {
       rp.life--;
       rp.x += rp.vx;
       rp.y += rp.vy;
-      const rtFix46 = tileAt(s.map, rp.x, rp.y);
-      if (!rtFix46.valid || !isProjectilePassableFix47(rtFix46.t)) { // FIX47_PROJECTILES_PASS_WATER_REMOTE
+      const rt = tileAt(s.map, rp.x, rp.y);
+      if (!rt.valid || !isProjectilePassable(rt.t)) {
         spawnParticles(s, rp.x, rp.y, rp.color || "#fbbf24", 10);
         rp.life = 0;
       }
-      rp.alpha = rp.life / (rp.maxLife || 1); // FIX46_REMOTE_PROJECTILE_WALL_COLLISION
+      rp.alpha = rp.life / (rp.maxLife || 1);
     });
     s.particles = s.particles.filter((pt) => pt.life > 0);
     s.particles.forEach((pt) => { pt.x += pt.vx; pt.y += pt.vy; pt.vy += 0.08; pt.life--; pt.alpha = pt.life / pt.maxLife; });
@@ -869,13 +977,18 @@ if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc=st.chests.
     s.floatingTexts = s.floatingTexts.filter((ft) => ft.life > 0);
     s.floatingTexts.forEach((ft) => { ft.y -= 0.8; ft.life--; ft.alpha = ft.life / ft.maxLife; });
 
-    if (p.hp <= 0 && !p.dead) { p.dead = true; !mute && sfxRef.current?.play("dead"); setTimeout(() => setScreen("gameover"), 250); }
+    if (p.hp <= 0 && !p.dead) knockDownPlayer(s);
 
+    if (s.tick % 120 === 0) {
+      saveGameSnapshot(s);
+      setSavedGame(loadSavedGame());
+    }
 
 
     // ONLINE_SYNC_SEND_UPDATE_V2
     if (s.tick % 6 === 0 && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(JSON.stringify({ type: "update", id: onlineIdRef.current, name: p.name, class: p.class, x: p.x, y: p.y, dir: p.dir, level: p.level, animFrame: p.animFrame, mode: s.mode }) );
+      const payload = playerSyncPayload("update");
+      if (payload) wsRef.current.send(JSON.stringify(payload));
     }
 
     if (s.tick % 3 === 0) {
@@ -928,9 +1041,45 @@ function updateChestsV2() {
   });
 }
 
+function loadSavedGame() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
 
-function addItemToInventoryFix15(st, item, qty = 1) { if (!st || !item) return; const ex = st.inventory.find((i) => i.name === item.name); if (ex) ex.qty += qty; else st.inventory.push({ ...item, qty }); }
-function updateChestsFix15() {
+function saveGameSnapshot(st) {
+  if (!st?.player) return;
+  const p = st.player;
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      savedAt: Date.now(),
+      playerName: p.name,
+      class: p.class,
+      player: {
+        level: p.level,
+        exp: p.exp,
+        expToNext: p.expToNext,
+        gold: p.gold,
+        hp: Math.max(1, p.hp),
+        maxHp: p.maxHp,
+        mp: p.mp,
+        maxMp: p.maxMp,
+        atk: p.atk,
+        def: p.def,
+        spd: p.spd,
+        weapon: p.weapon ? { ...p.weapon } : null,
+      },
+      inventory: (st.inventory || []).map((it) => ({ ...it })),
+    }));
+  } catch {}
+}
+
+
+function addInventoryItem(st, item, qty = 1) { if (!st || !item) return; const ex = st.inventory.find((i) => i.name === item.name); if (ex) ex.qty += qty; else st.inventory.push({ ...item, qty }); }
+function updateChests() {
   const st = stateRef.current; if (!st || !st.player) return;
   const list = st.chests || st.field?.chests || [];
   if (!list.length) return;
@@ -942,9 +1091,9 @@ function updateChestsFix15() {
       const online = wsRef.current && wsRef.current.readyState === WebSocket.OPEN && typeof syncChestOpen === "function";
       if (online) { syncChestOpen(ch); spawnFloatingText(st, ch.x, ch.y - 24, "OPEN", "#ffd700"); spawnParticles(st, ch.x, ch.y, "#ffd700", 14); return; }
       if (ch.reward?.kind === "gold") { p.gold += ch.reward.gold || 0; spawnFloatingText(st, ch.x, ch.y - 24, "+" + (ch.reward.gold || 0) + "G", "#ffd700"); }
-      else if (ch.reward?.kind === "item") { const item = ITEM_TYPES[ch.reward.itemIndex || 0] || ITEM_TYPES[0]; addItemToInventoryFix15(st, item, ch.reward.qty || 1); spawnFloatingText(st, ch.x, ch.y - 24, item.name + " GET", "#4ade80"); }
-      else if (ch.reward?.kind === "weapon") { const weapon = WEAPON_TYPES[ch.reward.weaponIndex || 0] || WEAPON_TYPES[0]; addInventoryItemFix22(st, weapon, 1); spawnFloatingText(st, ch.x, ch.y - 24, weapon.name + " GET", "#fbbf24"); }
-      else if (ch.reward?.item) { addItemToInventoryFix15(st, ch.reward.item, ch.reward.item.qty || 1); spawnFloatingText(st, ch.x, ch.y - 24, ch.reward.item.name + " GET", "#4ade80"); }
+      else if (ch.reward?.kind === "item") { const item = ITEM_TYPES[ch.reward.itemIndex || 0] || ITEM_TYPES[0]; addInventoryItem(st, item, ch.reward.qty || 1); spawnFloatingText(st, ch.x, ch.y - 24, item.name + " GET", "#4ade80"); }
+      else if (ch.reward?.kind === "weapon") { const weapon = WEAPON_TYPES[ch.reward.weaponIndex || 0] || WEAPON_TYPES[0]; addInventoryItem(st, weapon, 1); spawnFloatingText(st, ch.x, ch.y - 24, weapon.name + " GET", "#fbbf24"); }
+      else if (ch.reward?.item) { addInventoryItem(st, ch.reward.item, ch.reward.item.qty || 1); spawnFloatingText(st, ch.x, ch.y - 24, ch.reward.item.name + " GET", "#4ade80"); }
       spawnParticles(st, ch.x, ch.y, "#ffd700", 18); !mute && sfxRef.current?.play("coin");
     }
   });
@@ -958,14 +1107,18 @@ function updateMonsters() {
       if (m.hurt > 0) m.hurt--;
       if (m.slow > 0) m.slow--;
       if (m.serverOwned) {
-        // FIX20_SERVER_OWNED_OFFLINE_ONLY_DAMAGE
+
         m.animTimer = (m.animTimer || 0) + 1;
         if (m.animTimer > 12) { m.animTimer = 0; m.animFrame = ((m.animFrame || 0) + 1) % 4; }
         const onlineWorld = wsRef.current && wsRef.current.readyState === WebSocket.OPEN;
         if (!onlineWorld) {
           const cdServer = dist(p.x, p.y, m.x, m.y);
           if (cdServer < TILE * 0.9 && p.invincible === 0 && s.tick % 90 === 0) {
-            const defBonus = p.buffs.defUp > 0 ? 8 : 0;
+            if (p.buffs.evade > 0 && Math.random() < (p.class === "healer" ? 0.45 : 0.28)) {
+              spawnFloatingText(s, p.x, p.y - 20, "回避", "#93c5fd");
+              return;
+            }
+            const defBonus = p.buffs.defUp > 0 ? (p.class === "healer" ? 18 : 8) : 0;
             const rawAtk = Math.max(4, Math.round((m.atk || (8 + (m.level || 1) * 2.2)) * 0.65));
             const dmg = Math.max(1, rawAtk - (p.def + defBonus) + randInt(-2, 2));
             p.hp = Math.max(0, p.hp - dmg);
@@ -973,6 +1126,10 @@ function updateMonsters() {
             spawnFloatingText(s, p.x, p.y - 20, "-" + dmg, "#ef4444");
             spawnParticles(s, p.x, p.y, "#ef4444", 6);
             !mute && sfxRef.current?.play("hit");
+          }
+          const ally = (s.otherPlayers || []).find((op) => !op.dead && dist(op.x, op.y, m.x, m.y) < TILE * 0.85);
+          if (ally && s.tick % 120 === 0) {
+            damageAlly(s, ally, Math.max(1, Math.round((m.atk || 8) * 0.45) - 4 + randInt(-1, 2)));
           }
         }
         return;
@@ -1008,7 +1165,11 @@ function updateMonsters() {
 
       const cd = dist(p.x, p.y, m.x, m.y);
       if (cd < TILE * 0.9 && p.invincible === 0 && s.tick % 75 === 0) {
-        const defBonus = p.buffs.defUp > 0 ? 8 : 0;
+        if (p.buffs.evade > 0 && Math.random() < (p.class === "healer" ? 0.45 : 0.28)) {
+          spawnFloatingText(s, p.x, p.y - 20, "回避", "#93c5fd");
+          return;
+        }
+        const defBonus = p.buffs.defUp > 0 ? (p.class === "healer" ? 18 : 8) : 0;
         const dmg = Math.max(1, m.atk - (p.def + defBonus) + randInt(-3, 3));
         p.hp = Math.max(0, p.hp - dmg);
         p.invincible = 60;
@@ -1016,9 +1177,14 @@ function updateMonsters() {
         spawnParticles(s, p.x, p.y, "#ef4444", 6);
         !mute && sfxRef.current?.play("hit");
       }
+      const ally = (s.otherPlayers || []).find((op) => !op.dead && dist(op.x, op.y, m.x, m.y) < TILE * 0.85);
+      if (ally && s.tick % 105 === 0) {
+        damageAlly(s, ally, Math.max(1, Math.round(m.atk * 0.45) - 4 + randInt(-1, 2)));
+      }
     });
 
     s.otherPlayers.forEach((op) => {
+      if (op.dead) return;
       op.moveTimer--;
       if (op.moveTimer <= 0) {
         op.moveTimer = randInt(60, 200);
@@ -1039,7 +1205,7 @@ function updateMonsters() {
     s.projectiles.forEach((pr) => {
       pr.life--; pr.x += pr.vx; pr.y += pr.vy; pr.alpha = pr.life / pr.maxLife;
       const t = tileAt(s.map, pr.x, pr.y);
-      if (!t.valid || !isProjectilePassableFix47(t.t)) { pr.life = 0; spawnParticles(s, pr.x, pr.y, pr.color, 10); sendParticleFxFix46(pr.x, pr.y, pr.color, 10, "projectileWallImpact"); /* FIX47_PROJECTILES_PASS_WATER_LOCAL */ return; }
+      if (!t.valid || !isProjectilePassable(t.t)) { pr.life = 0; spawnParticles(s, pr.x, pr.y, pr.color, 10); sendParticleFx(pr.x, pr.y, pr.color, 10, "projectileWallImpact"); return; }
       s.monsters.forEach((m) => {
         if (!m.alive || pr.life <= 0) return;
         if (dist(pr.x, pr.y, m.x, m.y) < TILE * 0.45 * m.size) {
@@ -1047,7 +1213,7 @@ function updateMonsters() {
           m.hp -= real; m.hurt = 10;
           spawnFloatingText(s, m.x, m.y - 24, `-${real}`, pr.color);
           spawnParticles(s, m.x, m.y, pr.color, 8);
-          sendSkillFxFix31(m, pr.color, pr.kind || "projectile"); // FIX31_PROJECTILE_SKILL_FX
+          sendAttackFx(m, pr.color, pr.kind || "projectile");
           !mute && sfxRef.current?.play("hit");
           if (pr.kind === "slow") m.slow = 120;
           syncMonsterState(m);
@@ -1112,30 +1278,129 @@ function updateMonsters() {
   }
 
   function spawnFloatingText(s, x, y, text, color) {
-  // FIX63_SUPPRESS_NEUTRAL_MINUS_ONE_TEXT
-  const textFix63 = String(text ?? "");
-  const colorFix63 = String(color ?? "").toLowerCase();
-  if ((textFix63 === "-1" || textFix63 === "−1") && !colorFix63.includes("ef4444") && !colorFix63.includes("f87171") && !colorFix63.includes("red")) {
+
+  const textStr = String(text ?? "");
+  const colorStr = String(color ?? "").toLowerCase();
+  if ((textStr === "-1" || textStr === "−1") && !colorStr.includes("ef4444") && !colorStr.includes("f87171") && !colorStr.includes("red")) {
     return;
   }
 
     s.floatingTexts.push({ x, y, text, color, life: 60, maxLife: 60, alpha: 1 });
   }
 
+  function allyTargets(s, includeDead = false) {
+    const p = s.player;
+    const remoteAllies = Object.values(remotePlayersRef.current || {})
+      .filter((a) => (a.mode || "field") === (s.mode || "field"))
+      .filter((a) => s.mode !== "dungeon" || (a.dungeonLevel || 1) === (s.dungeonLevel || 1))
+      .map((a) => ({ ...a, remote: true }));
+    return [p, ...(s.otherPlayers || []), ...remoteAllies].filter((a) => a && (includeDead || !a.dead));
+  }
+
+  function pickHealTarget(s, range = TILE * 5) {
+    const p = s.player;
+    let best = null;
+    let bestMissing = 0;
+    allyTargets(s).forEach((a) => {
+      if (a.maxHp <= 0 || a.hp >= a.maxHp) return;
+      if (a !== p && dist(p.x, p.y, a.x, a.y) > range) return;
+      const missing = a.maxHp - a.hp;
+      if (missing > bestMissing) { best = a; bestMissing = missing; }
+    });
+    return best;
+  }
+
+  function pickReviveTarget(s, range = TILE * 5) {
+    const p = s.player;
+    return allyTargets(s, true).find((a) => a !== p && a.dead && dist(p.x, p.y, a.x, a.y) <= range) || null;
+  }
+
+  function applyHealToTarget(s, target, amount, color = "#4ade80", notifyRemote = true) {
+    if (!target || target.dead) return false;
+    const before = target.hp;
+    target.hp = Math.min(target.maxHp, target.hp + amount);
+    const gained = target.hp - before;
+    if (gained <= 0) return false;
+    if (target.remote) {
+      remotePlayersRef.current = {
+        ...remotePlayersRef.current,
+        [target.id]: { ...(remotePlayersRef.current[target.id] || target), hp: target.hp, maxHp: target.maxHp, dead: false },
+      };
+      if (notifyRemote) sendSupportSkill("heal", target, gained);
+    }
+    spawnFloatingText(s, target.x, target.y - 58, `+${gained}`, color);
+    spawnParticles(s, target.x, target.y, color, 14);
+    return true;
+  }
+
+  function reviveTarget(s, target, color = "#fef08a", notifyRemote = true) {
+    if (!target?.dead) return false;
+    target.dead = false;
+    const revivedHp = typeof target.reviveHp === "number" ? target.reviveHp : Math.round(target.maxHp * 0.45);
+    target.hp = Math.max(1, Math.min(target.maxHp, revivedHp));
+    target.deadAt = 0;
+    if (target === s.player) target.invincible = 120;
+    if (target.remote) {
+      remotePlayersRef.current = {
+        ...remotePlayersRef.current,
+        [target.id]: { ...(remotePlayersRef.current[target.id] || target), hp: target.hp, maxHp: target.maxHp, dead: false },
+      };
+      if (notifyRemote) sendSupportSkill("revive", target, target.hp);
+    }
+    spawnFloatingText(s, target.x, target.y - 62, "復活!", color);
+    spawnParticles(s, target.x, target.y, color, 28);
+    return true;
+  }
+
+  function knockDownPlayer(s) {
+    const p = s.player;
+    if (p.dead) return;
+    if (p.class === "healer" && p.mp >= 40) {
+      p.mp -= 40;
+      p.hp = Math.max(1, Math.round(p.maxHp * 0.45));
+      p.dead = false;
+      p.invincible = 180;
+      p.buffs.regen = Math.max(p.buffs.regen || 0, 240);
+      spawnFloatingText(s, p.x, p.y - 54, "奇跡の復活!", "#fef08a");
+      spawnParticles(s, p.x, p.y, "#fef08a", 34);
+      !mute && sfxRef.current?.play("level");
+      return;
+    }
+    p.hp = 0;
+    p.dead = true;
+    p.deadAt = Date.now();
+    keysRef.current = {};
+    spawnFloatingText(s, p.x, p.y - 48, "戦闘不能", "#fb7185");
+    spawnParticles(s, p.x, p.y, "#fb7185", 18);
+    !mute && sfxRef.current?.play("dead");
+  }
+
+  function damageAlly(s, target, dmg) {
+    if (!target || target.dead) return;
+    target.hp = Math.max(0, target.hp - dmg);
+    spawnFloatingText(s, target.x, target.y - 20, `-${dmg}`, "#ef4444");
+    spawnParticles(s, target.x, target.y, "#ef4444", 6);
+    if (target.hp <= 0) {
+      target.dead = true;
+      spawnFloatingText(s, target.x, target.y - 44, "戦闘不能", "#fb7185");
+    }
+  }
+
   // ===== actions =====
   function basicAttack() {
-    // FIX60_BASIC_ATTACK_COOLDOWN_CHECK
-    const stFix60 = stateRef.current;
-    const pFix60 = stFix60?.player;
-    const nowFix60 = Date.now();
-    const cdMsFix60 = (typeof BASIC_ATTACK_CD_MS_FIX60 !== "undefined" ? BASIC_ATTACK_CD_MS_FIX60 : 360);
-    if (pFix60 && pFix60.basicAttackReadyAt && nowFix60 < pFix60.basicAttackReadyAt) {
+
+    const st = stateRef.current;
+    const p = st?.player;
+    if (p?.dead) return;
+    const now = Date.now();
+    const cdMs = BASIC_ATTACK_CD_MS;
+    if (p && p.basicAttackReadyAt && now < p.basicAttackReadyAt) {
       return;
     }
 
 
     const s = stateRef.current; const p = s.player;
-    // FIX61: removed old tick gate; cooldown is time-based now.
+
     const { x: vx, y: vy } = dirVec(p.dir);
     const melee = p.class === "warrior" || p.class === "rogue" || p.class === "healer";
     if (melee) {
@@ -1150,8 +1415,9 @@ function updateMonsters() {
 // 3) 保存
 // ============================================================
 
-    if (pFix60) pFix60.basicAttackReadyAt = Date.now() + cdMsFix60; // FIX60_BASIC_ATTACK_START_CD
-    const dmg = p.atk * 0.9 + randInt(-2, 3);
+    if (p) p.basicAttackReadyAt = Date.now() + cdMs;
+    const dmgMul = p.class === "healer" ? (p.buffs.holyPower > 0 ? 1.55 : 1.25) : 0.9;
+    const dmg = p.atk * dmgMul + randInt(-2, 3);
     spawnParticles(s, cx, cy, p.color, 6);
 
     let hit = false;
@@ -1175,6 +1441,9 @@ function updateMonsters() {
       }
     });
 
+    if (hit && p.class === "healer") {
+      applyHealToTarget(s, p, Math.max(3, Math.round(p.atk * 0.35 + p.maxHp * 0.035)), "#bbf7d0", false);
+    }
     if (!hit) spawnFloatingText(s, cx, cy - 18, "スカッ", "#94a3b8");
     return;
   }
@@ -1182,7 +1451,7 @@ function updateMonsters() {
   // ranged basic
   const speed = p.class === "archer" ? 7.5 : 6.0;
   const color = p.class === "archer" ? "#a7f3d0" : "#f472b6";
-  if (pFix60) pFix60.basicAttackReadyAt = Date.now() + cdMsFix60; // FIX60_BASIC_ATTACK_START_CD
+  if (p) p.basicAttackReadyAt = Date.now() + cdMs;
     const dmg = p.atk * (p.class === "archer" ? 0.75 : 0.85) + randInt(-2, 4);
 
   s.projectiles.push({
@@ -1199,7 +1468,7 @@ function updateMonsters() {
     alpha: 1,
     pierce: false,
   });
-        sendSkillProjectileFix42(s.projectiles[s.projectiles.length - 1]); // FIX42_SEND_PROJECTILE_LAUNCH
+        sendSkillProjectile(s.projectiles[s.projectiles.length - 1]);
 
   !mute && sfxRef.current?.play("skill");
 }
@@ -1208,6 +1477,7 @@ function useSkill(idx) {
   const s = stateRef.current;
   if (!s) return;
   const p = s.player;
+  if (p.dead) return;
   const sk = p.skills?.[idx];
   if (!sk) return;
 
@@ -1220,12 +1490,20 @@ function useSkill(idx) {
     spawnFloatingText(s, p.x, p.y - 40, "MP不足!", "#8b5cf6");
     return;
   }
+  if (sk.kind === "heal" && !pickHealTarget(s, sk.range ? TILE * sk.range : TILE * 5)) {
+    spawnFloatingText(s, p.x, p.y - 40, "回復対象がいない", "#94a3b8");
+    return;
+  }
+  if (sk.kind === "revive" && !pickReviveTarget(s, sk.range ? TILE * sk.range : TILE * 5)) {
+    spawnFloatingText(s, p.x, p.y - 40, "復活対象がいない", "#94a3b8");
+    return;
+  }
 
   p.mp -= sk.mp;
   sk.cd = sk.maxCd;
 
   spawnParticles(s, p.x, p.y, sk.color || p.color, 16);
-  sendParticleFxFix46(p.x, p.y, sk.color || p.color, 16, "skillCast"); // FIX46_SKILL_CAST_PARTICLE_SEND
+  sendParticleFx(p.x, p.y, sk.color || p.color, 16, "skillCast");
   spawnFloatingText(s, p.x, p.y - 40, sk.name + "！", sk.color || p.color);
   !mute && sfxRef.current?.play("skill");
 
@@ -1233,6 +1511,23 @@ function useSkill(idx) {
 
   // buff
   if (sk.kind === "buff") {
+    if (p.class === "healer" && sk.name.includes("神域")) {
+      const range = TILE * (sk.range || 7);
+      p.buffs.defUp = 720;
+      p.buffs.critUp = 720;
+      p.buffs.evade = 480;
+      p.buffs.regen = 720;
+      p.buffs.holyPower = 720;
+      const pulseHeal = Math.round(p.maxHp * 0.38 + p.atk * 2.2);
+      let healed = 0;
+      allyTargets(s).forEach((a) => {
+        if (dist(p.x, p.y, a.x, a.y) <= range && applyHealToTarget(s, a, pulseHeal, "#fbbf24")) healed++;
+      });
+      spawnFloatingText(s, p.x, p.y - 66, healed ? `神域 +${healed}` : "神域展開", "#fbbf24");
+      spawnParticles(s, p.x, p.y, "#fbbf24", 42);
+      sendParticleFx(p.x, p.y, "#fbbf24", 30, "sanctuary");
+      return;
+    }
     if (sk.name.includes("防御")) p.buffs.defUp = 360;
     if (sk.name.includes("鷹")) p.buffs.critUp = 360;
     if (sk.name.includes("煙")) p.buffs.evade = 300;
@@ -1242,9 +1537,29 @@ function useSkill(idx) {
 
   // heal
   if (sk.kind === "heal") {
-    const heal = Math.round(p.atk * sk.power + randInt(6, 12));
-    p.hp = Math.min(p.maxHp, p.hp + heal);
-    spawnFloatingText(s, p.x, p.y - 60, `+${heal}`, "#4ade80");
+    const heal = Math.round(p.atk * sk.power + randInt(18, 30) + (p.class === "healer" ? p.maxHp * 0.18 : 0));
+    const target = pickHealTarget(s, sk.range ? TILE * sk.range : TILE * 5);
+    applyHealToTarget(s, target, heal, "#4ade80");
+    if (p.class === "healer") {
+      const range = sk.range ? TILE * sk.range : TILE * 7;
+      const splash = Math.max(8, Math.round(heal * 0.45));
+      allyTargets(s).forEach((a) => {
+        if (a !== target && dist(p.x, p.y, a.x, a.y) <= range) applyHealToTarget(s, a, splash, "#86efac");
+      });
+      p.buffs.regen = Math.max(p.buffs.regen || 0, 180);
+    }
+    sendParticleFx(target.x, target.y, "#4ade80", 14, "heal");
+    return;
+  }
+
+  if (sk.kind === "revive") {
+    const target = pickReviveTarget(s, sk.range ? TILE * sk.range : TILE * 5);
+    if (target) target.reviveHp = Math.round(target.maxHp * (p.class === "healer" ? 0.8 : 0.45));
+    if (reviveTarget(s, target, sk.color || "#fef08a")) {
+      if (target) delete target.reviveHp;
+      if (p.class === "healer") applyHealToTarget(s, p, Math.round(p.maxHp * 0.25 + p.atk), "#fef08a", false);
+      sendParticleFx(target.x, target.y, sk.color || "#fef08a", 24, "revive");
+    }
     return;
   }
 
@@ -1287,7 +1602,7 @@ function useSkill(idx) {
       alpha: 1,
       pierce: false,
     });
-        sendSkillProjectileFix42(s.projectiles[s.projectiles.length - 1]); // FIX42_SEND_PROJECTILE_LAUNCH
+        sendSkillProjectile(s.projectiles[s.projectiles.length - 1]);
     return;
   }
 
@@ -1313,7 +1628,7 @@ function useSkill(idx) {
         alpha: 1,
         pierce: false,
       });
-        sendSkillProjectileFix42(s.projectiles[s.projectiles.length - 1]); // FIX42_SEND_PROJECTILE_LAUNCH
+        sendSkillProjectile(s.projectiles[s.projectiles.length - 1]);
     }
     return;
   }
@@ -1335,7 +1650,7 @@ function useSkill(idx) {
       alpha: 1,
       pierce: true,
     });
-        sendSkillProjectileFix42(s.projectiles[s.projectiles.length - 1]); // FIX42_SEND_PROJECTILE_LAUNCH
+        sendSkillProjectile(s.projectiles[s.projectiles.length - 1]);
     return;
   }
 
@@ -1343,12 +1658,18 @@ function useSkill(idx) {
   const radius = TILE * sk.range;
   const dmgAOE = p.atk * sk.power + randInt(-5, 8);
   applyAOE(p.x, p.y, radius, dmgAOE, sk.color, { slow: sk.name.includes("氷") });
+  if (p.class === "healer" && sk.name.includes("聖光")) {
+    const pulse = Math.max(10, Math.round(p.atk * 1.2 + p.maxHp * 0.08));
+    allyTargets(s).forEach((a) => {
+      if (dist(p.x, p.y, a.x, a.y) <= radius) applyHealToTarget(s, a, pulse, "#fef3c7");
+    });
+  }
 }
 
 
 function syncMonsterState(m) {
-  // FIX30_ATTACK_FX_SEND
-  sendAttackFxFix30(m);
+
+  sendAttackFx(m);
   if (!m || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
   wsRef.current.send(JSON.stringify({
     type: "monsterState",
@@ -1364,23 +1685,68 @@ function syncChestOpen(ch) {
 // ONLINE_MONSTER_CHEST_SYNC_HELPERS
 
 
-
-
-
-function normalizeRemotePlayerFix21(pl) {
+function normalizeRemotePlayer(pl) {
   if (!pl) return pl;
   const d = Number(pl.dir);
-  return { ...pl, dir: Number.isFinite(d) ? d : DIR.DOWN, mode: pl.mode || "field" };
+  const base = CLASSES[pl.class] || CLASSES.warrior;
+  const maxHp = Math.max(1, Number(pl.maxHp || base.hp));
+  return {
+    ...pl,
+    dir: Number.isFinite(d) ? d : DIR.DOWN,
+    mode: pl.mode || "field",
+    dungeonLevel: Number(pl.dungeonLevel || 0),
+    maxHp,
+    hp: clamp(Number(pl.hp ?? maxHp), 0, maxHp),
+    dead: !!pl.dead,
+  };
+}
+
+function sendSupportSkill(kind, target, amount) {
+  const st = stateRef.current;
+  if (!st || !target?.remote || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+  wsRef.current.send(JSON.stringify({
+    type: "supportSkill",
+    id: onlineIdRef.current,
+    targetId: target.id,
+    kind,
+    amount: Math.max(1, Math.round(amount || 1)),
+    mode: st.mode || "field",
+    dungeonLevel: st.mode === "dungeon" ? st.dungeonLevel || 1 : 0,
+    x: target.x,
+    y: target.y,
+  }));
+}
+
+function receiveSupportSkill(msg) {
+  const st = stateRef.current;
+  if (!st) return;
+  const targetId = String(msg.targetId || "");
+  const kind = msg.kind === "revive" ? "revive" : "heal";
+  const amount = Math.max(1, Math.round(Number(msg.amount || 1)));
+  const color = kind === "revive" ? "#fef08a" : "#4ade80";
+
+  if (targetId === onlineIdRef.current) {
+    if (kind === "revive") reviveTarget(st, st.player, color, false);
+    else applyHealToTarget(st, st.player, amount, color, false);
+    return;
+  }
+
+  const remote = remotePlayersRef.current?.[targetId];
+  if (!remote) return;
+  const maxHp = Math.max(1, Number(msg.maxHp || remote.maxHp || 1));
+  const next = {
+    ...remote,
+    maxHp,
+    hp: typeof msg.hp === "number" ? clamp(msg.hp, 0, maxHp) : (kind === "revive" ? Math.max(1, Math.round(maxHp * 0.45)) : Math.min(maxHp, (remote.hp || 0) + amount)),
+    dead: false,
+  };
+  remotePlayersRef.current = { ...remotePlayersRef.current, [targetId]: next };
+  spawnFloatingText(st, next.x, next.y - 58, kind === "revive" ? "復活!" : `+${amount}`, color);
+  spawnParticles(st, next.x, next.y, color, kind === "revive" ? 24 : 12);
 }
 
 
-
-
-
-
-
-
-function sendParticleFxFix46(x, y, color = "#fbbf24", count = 10, kind = "fx") {
+function sendParticleFx(x, y, color = "#fbbf24", count = 10, kind = "fx") {
   const st = stateRef.current;
   if (!st || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
   wsRef.current.send(JSON.stringify({
@@ -1395,7 +1761,7 @@ function sendParticleFxFix46(x, y, color = "#fbbf24", count = 10, kind = "fx") {
   }));
 }
 
-function sendSkillProjectileFix42(pr) {
+function sendSkillProjectile(pr) {
   const st = stateRef.current;
   if (!st || !pr || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
   const vx = Number(pr.vx || 0), vy = Number(pr.vy || 0);
@@ -1415,7 +1781,7 @@ function sendSkillProjectileFix42(pr) {
   }));
 }
 
-function sendSkillFxFix31(target, color = "#fbbf24", kind = "skill") {
+function sendAttackFx(target, color = "#fbbf24", kind = "skill") {
   const st = stateRef.current;
   if (!st || !target || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
   const p = st.player;
@@ -1433,7 +1799,7 @@ function sendSkillFxFix31(target, color = "#fbbf24", kind = "skill") {
   }));
 }
 
-function sendAttackFxFix30(target) {
+function sendAttackFx(target) {
   const st = stateRef.current;
   if (!st || !target || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
   const p = st.player;
@@ -1456,7 +1822,7 @@ function monsterFromServer(sm, prev = null) {
   return { id: sm.id, ...type, level: sm.level || 1, maxHp: sm.maxHp || type.hp, hp, x: sm.x || TILE, y: sm.y || TILE, tx: sm.x || TILE, ty: sm.y || TILE, alive: !!sm.alive, hurt: hp < oldHp ? 12 : (prev?.hurt || 0), slow: 0, dot: 0, moveTimer: 999999, serverOwned: true, _lastHp: hp, mode: sm.mode || "field" };
 }
 
-function applyRewardFix57(st, msg) {
+function applyReward(st, msg) {
   if (!st || !msg) return;
   const p = st.player;
   const exp = Number(msg.exp || 0);
@@ -1478,18 +1844,8 @@ function applyRewardFix57(st, msg) {
   }
 }
 
-function addRewardItemFix57(st, item, qty = 1) {
-  if (!st || !item) return;
-  if (typeof addInventoryItemFix22 === "function") { addInventoryItemFix22(st, item, qty); return; }
-  if (typeof addItemToInventorySafe === "function") { addItemToInventorySafe(st, item, qty); return; }
-  if (typeof addItemToInventoryFix15 === "function") { addItemToInventoryFix15(st, item, qty); return; }
-  if (typeof addItemToInventory === "function") { addItemToInventory(st, item, qty); return; }
-  const ex = st.inventory.find((i) => i.name === item.name && i.type === item.type && (i.atk || 0) === (item.atk || 0));
-  if (ex && item.type !== "weapon") ex.qty = (ex.qty || 1) + qty;
-  else st.inventory.push({ ...item, qty });
-}
 
-function applyChestRewardFix57(st, msg) {
+function applyChestReward(st, msg) {
   if (!st || !msg || !msg.reward) return;
   const r = msg.reward;
   const p = st.player;
@@ -1507,7 +1863,7 @@ function applyChestRewardFix57(st, msg) {
   if (r.kind === "item") {
     const item = ITEM_TYPES[r.itemIndex || 0] || ITEM_TYPES[0];
     if (item) {
-      addRewardItemFix57(st, item, r.qty || 1);
+      addInventoryItem(st, item, r.qty || 1);
       spawnFloatingText(st, p.x, p.y - 65, item.name + " GET", "#4ade80");
     }
     return;
@@ -1515,13 +1871,13 @@ function applyChestRewardFix57(st, msg) {
   if (r.kind === "weapon") {
     const weapon = WEAPON_TYPES[r.weaponIndex || 0] || WEAPON_TYPES[0];
     if (weapon) {
-      addRewardItemFix57(st, weapon, 1);
+      addInventoryItem(st, weapon, 1);
       spawnFloatingText(st, p.x, p.y - 65, weapon.name + " GET", "#fbbf24");
     }
     return;
   }
   if (r.item) {
-    addRewardItemFix57(st, r.item, r.item.qty || 1);
+    addInventoryItem(st, r.item, r.item.qty || 1);
     spawnFloatingText(st, p.x, p.y - 65, (r.item.name || "ITEM") + " GET", "#4ade80");
   }
 }
@@ -1529,10 +1885,33 @@ function applyChestRewardFix57(st, msg) {
 function applyServerWorld(msg) {
   const st = stateRef.current; if (!st) return;
   st.serverWorld = { ...(st.serverWorld || {}), ...msg };
+  if (Array.isArray(msg.dungeonFloors)) {
+    st.serverWorld.dungeonFloors = msg.dungeonFloors;
+    msg.dungeonFloors.forEach((floor) => {
+      const level = Number(floor.floor || 1);
+      st.dungeonFloors[level - 1] = {
+        floor: level,
+        map: floor.map,
+        entry: floor.entry || { x: 2, y: 2 },
+        exit: floor.exit || { x: COLS - 3, y: ROWS - 3 },
+        monsters: Array.isArray(floor.monsters) ? floor.monsters.map((sm) => monsterFromServer(sm)) : [],
+        chests: Array.isArray(floor.chests) ? floor.chests.map((ch) => ({ id: ch.id, x: ch.x, y: ch.y, opened: !!ch.opened, reward: ch.reward })) : [],
+      };
+    });
+    if (st.mode === "dungeon") {
+      const current = st.dungeonFloors[(st.dungeonLevel || 1) - 1];
+      if (current) {
+        st.dungeon = current;
+        st.map = current.map;
+        st.monsters = current.monsters;
+        st.chests = current.chests;
+      }
+    }
+  }
   if (st.mode === "field" && Array.isArray(msg.fieldMonsters)) { const prev = new Map((st.monsters||[]).map(m=>[String(m.id),m])); st.field.monsters = msg.fieldMonsters.map(sm=>monsterFromServer(sm, prev.get(String(sm.id)))); st.monsters = st.field.monsters; }
-  if (st.mode === "dungeon") { if (Array.isArray(msg.dungeonMap)) { st.map = msg.dungeonMap; if (!st.dungeon) st.dungeon = {}; st.dungeon.map = msg.dungeonMap; } if (Array.isArray(msg.dungeonMonsters)) { const prev = new Map((st.monsters||[]).map(m=>[String(m.id),m])); st.monsters = msg.dungeonMonsters.map(sm=>monsterFromServer(sm, prev.get(String(sm.id)))); if (!st.dungeon) st.dungeon = {}; st.dungeon.monsters = st.monsters; } }
+  if (st.mode === "dungeon" && !Array.isArray(msg.dungeonFloors)) { if (Array.isArray(msg.dungeonMap)) { st.map = msg.dungeonMap; if (!st.dungeon) st.dungeon = {}; st.dungeon.map = msg.dungeonMap; } if (Array.isArray(msg.dungeonMonsters)) { const prev = new Map((st.monsters||[]).map(m=>[String(m.id),m])); st.monsters = msg.dungeonMonsters.map(sm=>monsterFromServer(sm, prev.get(String(sm.id)))); if (!st.dungeon) st.dungeon = {}; st.dungeon.monsters = st.monsters; } }
   if (Array.isArray(msg.fieldChests) && st.mode === "field") { st.field.chests = msg.fieldChests.map(ch=>({id:ch.id,x:ch.x,y:ch.y,opened:!!ch.opened,reward:ch.reward})); st.chests = st.field.chests; }
-  if (Array.isArray(msg.dungeonChests) && st.mode === "dungeon") { st.chests = msg.dungeonChests.map(ch=>({id:ch.id,x:ch.x,y:ch.y,opened:!!ch.opened,reward:ch.reward})); if (!st.dungeon) st.dungeon = {}; st.dungeon.chests = st.chests; }
+  if (Array.isArray(msg.dungeonChests) && st.mode === "dungeon" && !Array.isArray(msg.dungeonFloors)) { st.chests = msg.dungeonChests.map(ch=>({id:ch.id,x:ch.x,y:ch.y,opened:!!ch.opened,reward:ch.reward})); if (!st.dungeon) st.dungeon = {}; st.dungeon.chests = st.chests; }
 }
 function sendHitMonster(m, dmg) { if (!m || !m.serverOwned || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return false; wsRef.current.send(JSON.stringify({ type: "hitMonster", id: m.id, dmg: Math.max(1, Math.round(dmg || 1)) })); return true; }
 function syncMonsterState(m) { const before = m?._lastHp ?? m?.maxHp ?? 1; const dmg = Math.max(1, Math.round(before - (m?.hp ?? before)) || 1); if (sendHitMonster(m,dmg) && m) m.hp = Math.max(1,before); }
@@ -1559,7 +1938,7 @@ function applyAOE(cx, cy, radius, dmg, color, opts = {}) {
       if (opts.slow) m.slow = 120;
       spawnFloatingText(s, m.x, m.y - 24, `${crit ? "CRIT " : ""}-${real}`, crit ? "#f97316" : color);
       spawnParticles(s, m.x, m.y, color, 10);
-          sendSkillFxFix31(m, color, "skill"); // FIX31_GENERIC_COLOR_SKILL_FX
+          sendAttackFx(m, color, "skill");
       syncMonsterState(m);
           // ONLINE_MONSTER_SYNC_AFTER_HIT_V1
           syncMonsterState(m);
@@ -1608,11 +1987,11 @@ function updateChests() {
 }
 
 
-function equipWeaponFix22(item) {
+function equipWeapon(item) {
   const st = stateRef.current;
   if (!st || !item || item.type !== "weapon") return;
   const p = st.player;
-  // FIX28_WEAPON_CLASS_REQ
+
   if (item.classReq && p.class !== item.classReq) {
     const label = { warrior: "戦士", mage: "魔法使い", archer: "狩人", rogue: "盗賊" }[item.classReq] || item.classReq;
     spawnFloatingText(st, p.x, p.y - 45, label + "専用装備!", "#f87171");
@@ -1625,18 +2004,6 @@ function equipWeaponFix22(item) {
   spawnParticles(st, p.x, p.y, "#fbbf24", 14);
 }
 
-function addInventoryItemFix22(st, item, qty = 1) {
-  if (!st || !item) return;
-  if (item.type === "weapon") {
-    const exists = st.inventory.find((i) => i.type === "weapon" && i.name === item.name);
-    if (!exists) st.inventory.push({ ...item, qty: 1 });
-    else spawnFloatingText(st, st.player.x, st.player.y - 45, item.name + " は所持済み", "#94a3b8");
-    return;
-  }
-  const ex = st.inventory.find((i) => i.name === item.name && i.type !== "weapon");
-  if (ex) ex.qty += qty;
-  else st.inventory.push({ ...item, qty });
-}
 
 function useItem(idx) {
   const s = stateRef.current;
@@ -1645,9 +2012,9 @@ function useItem(idx) {
   if (!item || item.qty <= 0) return;
   const p = s.player;
 
-  // FIX22_USEITEM_WEAPON
+
   if (item.type === "weapon") {
-    equipWeaponFix22(item);
+    equipWeapon(item);
     return;
   }
 
@@ -1684,41 +2051,74 @@ function buyItem(item) {
   !mute && sfxRef.current?.play("coin");
 }
 
-function enterDungeon() {
+function dungeonFloorFromServer(level) {
+  const floor = (stateRef.current?.serverWorld?.dungeonFloors || []).find((f) => Number(f.floor) === Number(level));
+  if (!floor) return null;
+  return {
+    floor: level,
+    map: floor.map,
+    entry: floor.entry || { x: 2, y: 2 },
+    exit: floor.exit || { x: COLS - 3, y: ROWS - 3 },
+    monsters: Array.isArray(floor.monsters) ? floor.monsters.map((sm) => monsterFromServer(sm)) : [],
+    chests: Array.isArray(floor.chests) ? floor.chests.map((ch) => ({ id: ch.id, x: ch.x, y: ch.y, opened: !!ch.opened, reward: ch.reward })) : [],
+  };
+}
+
+function ensureDungeonFloor(level) {
+  const s = stateRef.current;
+  if (!s) return null;
+  const serverFloor = dungeonFloorFromServer(level);
+  if (serverFloor) {
+    s.dungeonFloors[level - 1] = serverFloor;
+    return serverFloor;
+  }
+  if (!s.dungeonFloors[level - 1]) s.dungeonFloors[level - 1] = createDungeonFloor(level);
+  return s.dungeonFloors[level - 1];
+}
+
+function loadDungeonFloor(level, spawn = "entry") {
   const s = stateRef.current;
   if (!s) return;
-
-  if (!s.dungeon) {
-    const dg = generateDungeonMap(uid());
-    s.dungeon = {
-      map: dg.map,
-      entry: dg.entry,
-      exit: dg.exit,
-      monsters: spawnMonsters(dg.map, "dungeon"),
-    };
-  }
-
-  if (s.serverWorld?.dungeonMap) {
-    // FIX20_USE_SERVER_DUNGEON_ON_ENTER
-    s.dungeon = s.dungeon || {};
-    s.dungeon.map = s.serverWorld.dungeonMap;
-    s.dungeon.entry = s.serverWorld.dungeonEntry || s.dungeon.entry || { x: 2, y: 2 };
-    s.dungeon.exit = s.serverWorld.dungeonExit || s.dungeon.exit || { x: COLS - 3, y: ROWS - 3 };
-    if (Array.isArray(s.serverWorld.dungeonChests)) {
-      s.dungeon.chests = s.serverWorld.dungeonChests.map((ch) => ({ id: ch.id, x: ch.x, y: ch.y, opened: !!ch.opened, reward: ch.reward }));
-    }
-  }
+  const floor = ensureDungeonFloor(level);
+  if (!floor) return;
 
   s.mode = "dungeon";
-  s.map = s.dungeon.map;
-  s.monsters = s.dungeon.monsters;
+  s.dungeon = floor;
+  s.dungeonLevel = level;
+  s.map = floor.map;
+  s.monsters = floor.monsters;
+  s.chests = floor.chests || [];
 
-  const { x, y } = s.dungeon.entry;
+  const point = spawn === "exit" ? floor.exit : floor.entry;
+  const { x, y } = point;
   s.player.x = x * TILE + TILE / 2;
   s.player.y = y * TILE + TILE / 2;
 
-  s.chat.push({ from: "システム", text: "ダンジョンへ入った！" });
+  s.chat.push({ from: "システム", text: `ダンジョン ${level}階へ移動した！` });
   if (s.chat.length > 30) s.chat.shift();
+}
+
+function enterDungeon() {
+  loadDungeonFloor(1, "entry");
+}
+
+function descendDungeon() {
+  const s = stateRef.current;
+  if (!s) return;
+  const next = (s.dungeonLevel || 1) + 1;
+  if (next > MAX_DUNGEON_FLOORS) {
+    spawnFloatingText(s, s.player.x, s.player.y - 40, "最深部だ", "#fbbf24");
+    return;
+  }
+  loadDungeonFloor(next, "entry");
+}
+
+function ascendDungeon() {
+  const s = stateRef.current;
+  if (!s) return;
+  const current = s.dungeonLevel || 1;
+  if (current <= 1) exitDungeon();
+  else loadDungeonFloor(current - 1, "exit");
 }
 
 function exitDungeon() {
@@ -1726,8 +2126,10 @@ function exitDungeon() {
   if (!s) return;
 
   s.mode = "field";
+  s.dungeonLevel = 0;
   s.map = s.field.map;
   s.monsters = s.field.monsters;
+  s.chests = s.field.chests || [];
 
   s.player.x = 24 * TILE + TILE / 2;
   s.player.y = 17 * TILE + TILE / 2;
@@ -1838,7 +2240,6 @@ function render(ctx) {
   }
 
 
-  // FIX14_CHEST_RENDER
   if (s.chests) {
     s.chests.forEach((ch) => {
       const x = ch.x - cam.x, y = ch.y - cam.y;
@@ -1852,10 +2253,9 @@ function render(ctx) {
   }
 
 
-  // FIX15_CHEST_RENDER
-  const chestListFix15 = s.chests || s.field?.chests || [];
-  if (chestListFix15.length) {
-    chestListFix15.forEach((ch) => {
+  const chestList = s.chests || s.field?.chests || [];
+  if (chestList.length) {
+    chestList.forEach((ch) => {
       const x = ch.x - cam.x, y = ch.y - cam.y;
       if (x < -TILE || x > BASE_W + TILE || y < -TILE || y > BASE_H + TILE) return;
       ctx.fillStyle = "rgba(0,0,0,0.30)"; ctx.beginPath(); ctx.ellipse(x, y + 13, 17, 6, 0, 0, Math.PI * 2); ctx.fill();
@@ -1878,7 +2278,7 @@ function render(ctx) {
     ctx.globalAlpha = 1;
   });
 
-  // FIX45_REMOTE_PROJECTILE_RENDER
+
   (s.remoteProjectiles || []).forEach((rp) => {
     const x = rp.x - cam.x;
     const y = rp.y - cam.y;
@@ -1907,37 +2307,70 @@ function render(ctx) {
     ctx.ellipse(x, y + sz * 0.35, sz * 0.42, sz * 0.16, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // FIX15_ENEMY_BODY_AFTER_SHADOW
-    drawEnemyBodyAndHpFix15(ctx, m, x, y + bob - sz * 0.08, sz, s.tick);
-    // FIX20_DRAGON_FACE_OVERLAY
-    if ((m.family || "") === "dragon") drawDragonFaceFix20(ctx, x, y + bob - sz * 0.08, sz);
+
+    drawMonster(ctx, m, x, y + bob - sz * 0.08, sz, s.tick);
+
+    if ((m.family || "") === "dragon") drawDragonFace(ctx, x, y + bob - sz * 0.08, sz);
 });
 
   // other players
   s.otherPlayers.forEach((op) => {
     const x = op.x - cam.x;
     const y = op.y - cam.y;
-    drawSprite12(ctx, x, y, 3, op.dir ?? DIR.DOWN, op.animFrame ?? 0, classPalette(op.class));
-    drawName(ctx, x, y, op.name, op.level, false);
+    if (op.dead) {
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.beginPath();
+      ctx.ellipse(x, y + 9, 17, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#fb7185";
+      ctx.font = "bold 18px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("DOWN", x, y + 4);
+    } else {
+      drawSprite12(ctx, x, y, 3, op.dir ?? DIR.DOWN, op.animFrame ?? 0, classPalette(op.class));
+      drawName(ctx, x, y, op.name, op.level, false);
+    }
   });
 
 
   // ONLINE_SYNC_RENDER_REMOTE_PLAYERS_V2
   Object.values(remotePlayersRef.current || {}).forEach((op) => {
-    // FIX21_REMOTE_MODE_FILTER
+
     if ((op.mode || "field") !== (s.mode || "field")) return;
+    if (s.mode === "dungeon" && (op.dungeonLevel || 1) !== (s.dungeonLevel || 1)) return;
     const x = op.x - cam.x;
     const y = op.y - cam.y;
     if (x < -TILE || x > BASE_W + TILE || y < -TILE || y > BASE_H + TILE) return;
-    drawSprite12(ctx, x, y, 3, op.dir ?? DIR.DOWN, op.animFrame ?? 0, classPalette(op.class || "warrior"));
-    drawName(ctx, x, y, op.name || "Player", op.level || 1, false);
+    if (op.dead) {
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.beginPath();
+      ctx.ellipse(x, y + 9, 17, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#fb7185";
+      ctx.font = "bold 18px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("DOWN", x, y + 4);
+    } else {
+      drawSprite12(ctx, x, y, 3, op.dir ?? DIR.DOWN, op.animFrame ?? 0, classPalette(op.class || "warrior"));
+      drawName(ctx, x, y, op.name || "Player", op.level || 1, false);
+    }
   });
 
   // player
   const px = p.x - cam.x;
   const py = p.y - cam.y;
   const blink = p.invincible === 0 || p.invincible % 6 < 3;
-  if (blink) {
+  if (p.dead) {
+    ctx.fillStyle = "rgba(0,0,0,0.4)";
+    ctx.beginPath();
+    ctx.ellipse(px, py + 10, 18, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fb7185";
+    ctx.font = "bold 18px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("DOWN", px, py + 4);
+    drawName(ctx, px, py, p.name, p.level, true);
+  } else if (blink) {
     drawSprite12(ctx, px, py, 3, p.dir, p.animFrame, classPalette(p.class));
     drawName(ctx, px, py, p.name, p.level, true);
   }
@@ -2019,20 +2452,20 @@ function renderMiniMap() {
 }
 
 
-function mobileAttackCdInfoFix62(ui) {
+function getAttackCdInfo(ui) {
   const now = Date.now();
   const readyAt = Number(ui?.basicAttackReadyAt || 0);
-  const cdMs = (typeof BASIC_ATTACK_CD_MS_FIX60 !== "undefined" ? BASIC_ATTACK_CD_MS_FIX60 : 320);
+  const cdMs = BASIC_ATTACK_CD_MS;
   const remainMs = Math.max(0, readyAt - now);
   return { active: remainMs > 0, text: remainMs > 0 ? (remainMs / 1000).toFixed(1) + "s" : "OK", ratio: remainMs > 0 ? remainMs / cdMs : 0 };
 }
-function mobileSkillCdInfoFix62(ui, idx) {
+function getSkillCdInfo(ui, idx) {
   const sk = ui?.skills?.[idx];
   const cd = Math.max(0, Number(sk?.cd || 0));
   const maxCd = Math.max(1, Number(sk?.maxCd || sk?.cooldown || sk?.cooldownMax || sk?.baseCd || sk?.cdMax || sk?.cd || 1));
   return { active: cd > 0, text: cd > 0 ? Math.ceil(cd / 60) + "s" : "OK", ratio: cd > 0 ? cd / maxCd : 0 };
 }
-function MobileCdBarFix62({ info, color = "#fbbf24" }) {
+function MobileCdBar({ info, color = "#fbbf24" }) {
   const pct = Math.max(0, Math.min(100, (info?.ratio || 0) * 100));
   return (
     <>
@@ -2052,6 +2485,20 @@ if (screen === "title") {
         <div style={{ fontSize: 56, marginBottom: 10 }}>⚔️🌍🗺️</div>
         <h1 style={{ margin: 0, fontWeight: 900, letterSpacing: "0.08em" }}>ETERNAL QUEST</h1>
         <p style={{ color: "#94a3b8", marginTop: 10 }}>移動 WASD/矢印｜攻撃 Space｜スキル 1〜4</p>
+        {savedGame?.class && (
+          <button
+            onClick={() => {
+              setPlayerName(savedGame.playerName || "勇者");
+              setNameDraft(savedGame.playerName || "勇者");
+              setSelectedClass(savedGame.class);
+              initGame(savedGame.class, savedGame);
+              setScreen("game");
+            }}
+            style={{ ...btnStyle("#22c55e"), marginRight: 8 }}
+          >
+            続きから Lv{savedGame.player?.level || 1}
+          </button>
+        )}
         <button onClick={() => setScreen("charselect")} style={btnStyle("#7c3aed")}>スタート</button>
       </div>
     </div>
@@ -2065,7 +2512,7 @@ if (screen === "charselect") {
         <h2 style={{ margin: "0 0 10px", fontWeight: 900 }}>キャラクター作成</h2>
         <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginBottom: 14 }}>
           <label style={{ color: "#94a3b8" }}>名前：</label>
-          <input value={playerName} onChange={(e) => setPlayerName(e.target.value)} style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.2)", background: "rgba(255,255,255,0.08)", color: "#fff" }} />
+          <input value={playerName} onChange={(e) => { setPlayerName(e.target.value); setNameDraft(e.target.value); }} style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid rgba(255,255,255,0.2)", background: "rgba(255,255,255,0.08)", color: "#fff" }} />
           <button onClick={() => setMute((v) => !v)} style={btnStyle("rgba(255,255,255,0.08)", true)}>{mute ? "🔇" : "🔊"} 効果音</button>
         </div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))", gap: 12 }}>
@@ -2097,7 +2544,14 @@ if (screen === "gameover") {
         <h2 style={{ margin: 0, fontSize: 40, color: "#fb7185", letterSpacing: "0.1em" }}>GAME OVER</h2>
         <div style={{ color: "#94a3b8", marginTop: 10 }}>リトライしてね</div>
         <div style={{ display: "flex", gap: 10, justifyContent: "center", marginTop: 14 }}>
-          <button onClick={() => { initGame(selectedClass || "warrior"); setScreen("game"); }} style={btnStyle("#ef4444")}>リトライ</button>
+          <button onClick={() => {
+            const save = loadSavedGame();
+            const cls = save?.class || selectedClass || "warrior";
+            if (save?.playerName) { setPlayerName(save.playerName); setNameDraft(save.playerName); }
+            setSelectedClass(cls);
+            initGame(cls, save);
+            setScreen("game");
+          }} style={btnStyle("#ef4444")}>セーブ地点から復活</button>
           <button onClick={() => setScreen("title")} style={btnStyle("rgba(255,255,255,0.08)", true)}>タイトル</button>
         </div>
       </div>
@@ -2116,7 +2570,7 @@ return (
       <div style={{ color: "#94a3b8", fontSize: 11, marginTop: 6 }}>移動: WASD/矢印 ｜ 攻撃: Space ｜ スキル: 1〜4</div>
     </div>
 
-{/* MOBILE_CHAT_COLLAPSE_FIX26 */}
+
 {ui && (
   <details
     style={{
@@ -2216,7 +2670,7 @@ return (
     ))}
     <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4, pointerEvents: "auto", overflowX: "auto" }}>
       {(ui.inventory || []).map((it, i) => (
-        <button key={i} onPointerDown={(e) => { e.preventDefault(); useItem(i); }} style={{ minWidth: 34, height: 34, borderRadius: 10, border: "1px solid rgba(255,255,255,0.16)", background: it.type === "weapon" ? (it.rarity === "legendary" ? "rgba(249,115,22,0.26)" : it.rarity === "rare" ? "rgba(59,130,246,0.22)" : "rgba(251,191,36,0.14)") : "rgba(255,255,255,0.09)", /* FIX28_WEAPON_RARITY_BADGE */ color: "#fff", fontSize: 17, position: "relative" }} title={it.name}>
+        <button key={i} onPointerDown={(e) => { e.preventDefault(); useItem(i); }} style={{ minWidth: 34, height: 34, borderRadius: 10, border: "1px solid rgba(255,255,255,0.16)", background: it.type === "weapon" ? (it.rarity === "legendary" ? "rgba(249,115,22,0.26)" : it.rarity === "rare" ? "rgba(59,130,246,0.22)" : "rgba(251,191,36,0.14)") : "rgba(255,255,255,0.09)", color: "#fff", fontSize: 17, position: "relative" }} title={it.name}>
           {it.icon}<span style={{ position: "absolute", right: 3, bottom: 1, fontSize: 9, color: "#ffd700", fontWeight: 900 }}>{it.type === "weapon" ? "+" + it.atk : "x" + it.qty}</span>
         </button>
       ))}
@@ -2233,7 +2687,6 @@ return (
     )}
   </div>
 )}
-
 
 
 {/* MOBILE_TOUCH_CONTROLS */}
@@ -2265,29 +2718,29 @@ return (
   </div>
   <div style={{ pointerEvents: "auto", display: "grid", gridTemplateColumns: "repeat(2, 62px)", gap: 6, padding: 8, borderRadius: 16, background: "rgba(0,0,0,0.45)", border: "1px solid rgba(255,255,255,0.2)" }}>
     <button style={{ ...mobileActionBtnStyle(), gridColumn: "1 / span 2", background: "rgba(239,68,68,0.82)", height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); basicAttack(); }}>
-      {/* FIX63_MOBILE_ATK_CD_BUTTON */}
+      {}
       <div style={{ fontSize: 13, lineHeight: "14px" }}>ATK</div>
-      <MobileCdBarFix62 info={mobileAttackCdInfoFix62(ui)} color="#f87171" />
+      <MobileCdBar info={getAttackCdInfo(ui)} color="#f87171" />
     </button>
     <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); useSkill(0); }}>
-      {/* FIX63_MOBILE_S1_CD_BUTTON */}
+      {}
       <div style={{ fontSize: 13, lineHeight: "14px" }}>S1</div>
-      <MobileCdBarFix62 info={mobileSkillCdInfoFix62(ui, 0)} color={ui?.skills?.[0]?.color || "#a78bfa"} />
+      <MobileCdBar info={getSkillCdInfo(ui, 0)} color={ui?.skills?.[0]?.color || "#a78bfa"} />
     </button>
     <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); useSkill(1); }}>
-      {/* FIX63_MOBILE_S2_CD_BUTTON */}
+      {}
       <div style={{ fontSize: 13, lineHeight: "14px" }}>S2</div>
-      <MobileCdBarFix62 info={mobileSkillCdInfoFix62(ui, 1)} color={ui?.skills?.[1]?.color || "#a78bfa"} />
+      <MobileCdBar info={getSkillCdInfo(ui, 1)} color={ui?.skills?.[1]?.color || "#a78bfa"} />
     </button>
     <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); useSkill(2); }}>
-      {/* FIX63_MOBILE_S3_CD_BUTTON */}
+      {}
       <div style={{ fontSize: 13, lineHeight: "14px" }}>S3</div>
-      <MobileCdBarFix62 info={mobileSkillCdInfoFix62(ui, 2)} color={ui?.skills?.[2]?.color || "#a78bfa"} />
+      <MobileCdBar info={getSkillCdInfo(ui, 2)} color={ui?.skills?.[2]?.color || "#a78bfa"} />
     </button>
     <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); useSkill(3); }}>
-      {/* FIX63_MOBILE_S4_CD_BUTTON */}
+      {}
       <div style={{ fontSize: 13, lineHeight: "14px" }}>S4</div>
-      <MobileCdBarFix62 info={mobileSkillCdInfoFix62(ui, 3)} color={ui?.skills?.[3]?.color || "#a78bfa"} />
+      <MobileCdBar info={getSkillCdInfo(ui, 3)} color={ui?.skills?.[3]?.color || "#a78bfa"} />
     </button>
   </div>
 </div>
@@ -2297,6 +2750,26 @@ return (
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}><div style={{ fontWeight: 900 }}>{playerName}</div>{ui && <div style={{ marginLeft: "auto", color: "#ffd700", fontWeight: 900 }}>{"\uD83D\uDCB0"}{ui.gold}G</div>}</div>
         <button onClick={() => setMute((v) => !v)} style={btnStyle("rgba(255,255,255,0.08)", true)}>{mute ? "🔇" : "🔊"}</button>
       </div>
+      {ui && (
+        <div style={{ background: "rgba(255,255,255,0.04)", borderRadius: 12, padding: 12, marginBottom: 10 }}>
+          <div style={{ fontSize: 11, color: "#64748b", marginBottom: 8 }}>名前変更</div>
+          <div style={{ display: "flex", gap: 6 }}>
+            <input
+              value={nameDraft}
+              maxLength={16}
+              onChange={(e) => setNameDraft(e.target.value)}
+              onFocus={() => { keysRef.current = {}; }}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") { e.preventDefault(); applyPlayerName(); }
+              }}
+              placeholder="名前"
+              style={{ flex: 1, minWidth: 0, padding: "8px 10px", borderRadius: 10, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(255,255,255,0.06)", color: "#fff" }}
+            />
+            <button onClick={() => applyPlayerName()} style={btnStyle("#2563eb")}>変更</button>
+          </div>
+        </div>
+      )}
       <div style={{ background: "rgba(255,255,255,0.04)", borderRadius: 12, padding: 12, marginBottom: 10 }}>
         <div style={{ color: "#94a3b8", fontSize: 12 }}>{ui ? (
   <>
@@ -2653,42 +3126,7 @@ function drawMonsterSprite(ctx, m, x, y, sz, tick) {
 }
 
 
-function drawMonsterSpriteV2(ctx, m, x, y, sz, tick) { const fam=m.family||"slime", body=m.hurt>0?"#ffffff":(m.color||"#4ade80"); ctx.save(); ctx.fillStyle=body; if(fam==="slime"){ctx.beginPath();ctx.ellipse(x,y,sz*.38,sz*.28,0,0,Math.PI*2);ctx.fill();ctx.fillStyle="#111827";ctx.fillRect(x-sz*.14,y-sz*.03,4,4);ctx.fillRect(x+sz*.1,y-sz*.03,4,4);} else if(fam==="goblin"){ctx.beginPath();ctx.arc(x,y,sz*.3,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.moveTo(x-sz*.28,y);ctx.lineTo(x-sz*.48,y-sz*.18);ctx.lineTo(x-sz*.3,y+sz*.12);ctx.fill();ctx.beginPath();ctx.moveTo(x+sz*.28,y);ctx.lineTo(x+sz*.48,y-sz*.18);ctx.lineTo(x+sz*.3,y+sz*.12);ctx.fill();ctx.fillStyle="#111827";ctx.fillRect(x-sz*.12,y-sz*.04,4,4);ctx.fillRect(x+sz*.08,y-sz*.04,4,4);} else if(fam==="skeleton"){ctx.fillStyle="#e5e7eb";ctx.beginPath();ctx.arc(x,y-sz*.12,sz*.25,0,Math.PI*2);ctx.fill();ctx.strokeStyle="#e5e7eb";ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(x,y+sz*.08);ctx.lineTo(x,y+sz*.42);ctx.moveTo(x-sz*.18,y+sz*.2);ctx.lineTo(x+sz*.18,y+sz*.2);ctx.stroke();ctx.fillStyle="#111827";ctx.fillRect(x-sz*.1,y-sz*.16,5,5);ctx.fillRect(x+sz*.06,y-sz*.16,5,5);} else if(fam==="ogre"){ctx.fillRect(x-sz*.28,y-sz*.2,sz*.56,sz*.65);ctx.fillStyle="#fde68a";ctx.beginPath();ctx.moveTo(x-sz*.18,y-sz*.2);ctx.lineTo(x-sz*.32,y-sz*.45);ctx.lineTo(x-sz*.05,y-sz*.22);ctx.fill();ctx.beginPath();ctx.moveTo(x+sz*.18,y-sz*.2);ctx.lineTo(x+sz*.32,y-sz*.45);ctx.lineTo(x+sz*.05,y-sz*.22);ctx.fill();} else {ctx.beginPath();ctx.ellipse(x,y,sz*.34,sz*.42,0,0,Math.PI*2);ctx.fill();ctx.fillStyle="rgba(239,68,68,.55)";ctx.beginPath();ctx.moveTo(x-sz*.1,y);ctx.lineTo(x-sz*.55,y-sz*.25);ctx.lineTo(x-sz*.35,y+sz*.18);ctx.fill();ctx.beginPath();ctx.moveTo(x+sz*.1,y);ctx.lineTo(x+sz*.55,y-sz*.25);ctx.lineTo(x+sz*.35,y+sz*.18);ctx.fill();} ctx.restore(); }
-drawMonsterSprite = function(ctx, m, x, y, sz, tick) { drawMonsterSpriteV2(ctx, m, x, y, sz, tick); };
-
-
-function drawMonsterSpriteV3(ctx, m, x, y, sz, tick) { const fam=m.family||"slime",body=m.hurt>0?"#ffffff":(m.color||"#4ade80"); ctx.save(); ctx.fillStyle=body; if(fam==="slime"){ctx.beginPath();ctx.ellipse(x,y,sz*.38,sz*.28,0,0,Math.PI*2);ctx.fill();ctx.fillStyle="#111827";ctx.fillRect(x-sz*.14,y-sz*.03,4,4);ctx.fillRect(x+sz*.1,y-sz*.03,4,4);} else {ctx.beginPath();ctx.arc(x,y,sz*.32,0,Math.PI*2);ctx.fill();ctx.fillStyle="#111827";ctx.fillRect(x-sz*.11,y-sz*.06,5,5);ctx.fillRect(x+sz*.06,y-sz*.06,5,5);} ctx.restore(); }
-
-
-function drawVisibleMonsterBody(ctx, m, x, y, sz, tick) {
-  const fam = m.family || "slime";
-  const body = m.hurt > 0 ? "#ffffff" : (m.color || "#4ade80");
-  ctx.save();
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = "rgba(0,0,0,0.45)";
-  ctx.fillStyle = body;
-  if (fam === "slime") {
-    ctx.beginPath(); ctx.ellipse(x, y, sz*.42, sz*.30, 0, 0, Math.PI*2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#0f172a"; ctx.fillRect(x-sz*.14, y-sz*.04, 5, 5); ctx.fillRect(x+sz*.09, y-sz*.04, 5, 5);
-  } else if (fam === "skeleton") {
-    ctx.fillStyle = "#e5e7eb"; ctx.beginPath(); ctx.arc(x, y-sz*.12, sz*.26, 0, Math.PI*2); ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = "#e5e7eb"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x,y+sz*.08); ctx.lineTo(x,y+sz*.42); ctx.moveTo(x-sz*.18,y+sz*.20); ctx.lineTo(x+sz*.18,y+sz*.20); ctx.stroke();
-    ctx.fillStyle = "#111827"; ctx.fillRect(x-sz*.10,y-sz*.16,5,5); ctx.fillRect(x+sz*.06,y-sz*.16,5,5);
-  } else if (fam === "ogre") {
-    ctx.fillRect(x-sz*.30, y-sz*.22, sz*.60, sz*.66); ctx.strokeRect(x-sz*.30, y-sz*.22, sz*.60, sz*.66);
-    ctx.fillStyle = "#fde68a"; ctx.beginPath(); ctx.moveTo(x-sz*.18,y-sz*.22); ctx.lineTo(x-sz*.34,y-sz*.46); ctx.lineTo(x-sz*.04,y-sz*.24); ctx.fill(); ctx.beginPath(); ctx.moveTo(x+sz*.18,y-sz*.22); ctx.lineTo(x+sz*.34,y-sz*.46); ctx.lineTo(x+sz*.04,y-sz*.24); ctx.fill();
-  } else if (fam === "dragon") {
-    ctx.beginPath(); ctx.ellipse(x, y, sz*.35, sz*.43, 0, 0, Math.PI*2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "rgba(239,68,68,.55)"; ctx.beginPath(); ctx.moveTo(x-sz*.08,y); ctx.lineTo(x-sz*.58,y-sz*.26); ctx.lineTo(x-sz*.35,y+sz*.20); ctx.fill(); ctx.beginPath(); ctx.moveTo(x+sz*.08,y); ctx.lineTo(x+sz*.58,y-sz*.26); ctx.lineTo(x+sz*.35,y+sz*.20); ctx.fill();
-  } else {
-    ctx.beginPath(); ctx.arc(x, y, sz*.32, 0, Math.PI*2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = "#111827"; ctx.fillRect(x-sz*.11,y-sz*.06,5,5); ctx.fillRect(x+sz*.06,y-sz*.06,5,5);
-  }
-  ctx.restore();
-}
-
-
-function drawEnemyBodyAndHpFix15(ctx, m, x, y, sz, tick) {
+function drawMonster(ctx, m, x, y, sz, tick) {
   if (!m || !m.alive) return;
   const fam = m.family || "slime";
   const phase = typeof m.id === "number" ? m.id : String(m.id || "").split("").reduce((a,ch)=>a+ch.charCodeAt(0),0);
@@ -2727,7 +3165,7 @@ function drawEnemyBodyAndHpFix15(ctx, m, x, y, sz, tick) {
 }
 
 
-function drawFacingArrowFix20(ctx, x, y, dir, color = "#60a5fa") {
+function drawFacingArrow(ctx, x, y, dir, color = "#60a5fa") {
   ctx.save();
   ctx.fillStyle = color;
   ctx.strokeStyle = "rgba(0,0,0,0.75)";
@@ -2743,7 +3181,7 @@ function drawFacingArrowFix20(ctx, x, y, dir, color = "#60a5fa") {
   ctx.restore();
 }
 
-function drawDragonFaceFix20(ctx, x, y, sz) {
+function drawDragonFace(ctx, x, y, sz) {
   ctx.save();
   // horns
   ctx.fillStyle = "#fde68a";
@@ -2805,9 +3243,5 @@ function btnStyle(color, outline = false) {
     fontFamily: "'Noto Sans JP', sans-serif",
   };
 }
-
-
-
-
 
 

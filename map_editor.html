@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Eternal Quest - Map Editor</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0a0a1a; color: #e2e8f0; font-family: sans-serif; display: flex; height: 100vh; overflow: hidden; }
+  #sidebar { width: 220px; min-width: 220px; background: #111827; border-right: 1px solid #374151; display: flex; flex-direction: column; overflow-y: auto; }
+  #sidebar h2 { padding: 12px; font-size: 13px; color: #94a3b8; border-bottom: 1px solid #374151; }
+  .tile-btn { display: flex; align-items: center; gap: 8px; padding: 8px 12px; cursor: pointer; font-size: 12px; border: none; background: none; color: #e2e8f0; width: 100%; text-align: left; }
+  .tile-btn:hover { background: #1f2937; }
+  .tile-btn.selected { background: #1e3a5f; outline: 2px solid #60a5fa; }
+  .tile-swatch { width: 20px; height: 20px; border-radius: 3px; flex-shrink: 0; }
+  #main { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  #toolbar { background: #111827; border-bottom: 1px solid #374151; padding: 8px 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #toolbar button { padding: 6px 12px; border-radius: 6px; border: 1px solid #374151; background: #1f2937; color: #e2e8f0; cursor: pointer; font-size: 12px; }
+  #toolbar button:hover { background: #374151; }
+  #toolbar button.primary { background: #2563eb; border-color: #2563eb; }
+  #canvas-wrap { flex: 1; overflow: auto; padding: 12px; background: #050816; }
+  canvas { cursor: crosshair; display: block; image-rendering: pixelated; }
+  #output-area { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 100; display: none; align-items: center; justify-content: center; }
+  #output-area.show { display: flex; }
+  #output-box { background: #1f2937; border: 1px solid #374151; border-radius: 12px; padding: 20px; width: min(800px, 95vw); max-height: 80vh; display: flex; flex-direction: column; gap: 10px; }
+  #output-box textarea { flex: 1; background: #111827; color: #a5f3fc; border: 1px solid #374151; border-radius: 8px; padding: 10px; font-family: monospace; font-size: 11px; min-height: 300px; resize: vertical; }
+  #output-box .btn-row { display: flex; gap: 8px; justify-content: flex-end; }
+  #info { padding: 4px 12px; font-size: 11px; color: #64748b; background: #111827; border-top: 1px solid #374151; }
+</style>
+</head>
+<body>
+<div id="sidebar">
+  <h2>🎨 タイルパレット</h2>
+  <div id="palette"></div>
+  <div style="padding:12px;border-top:1px solid #374151;margin-top:auto">
+    <div style="font-size:11px;color:#64748b;margin-bottom:8px">塗りツール</div>
+    <button class="tile-btn" id="btn-pencil" onclick="setTool('pencil')" style="background:#1e3a5f">✏️ ペンシル</button>
+    <button class="tile-btn" id="btn-fill" onclick="setTool('fill')">🪣 塗りつぶし</button>
+    <button class="tile-btn" id="btn-rect" onclick="setTool('rect')">⬜ 矩形</button>
+  </div>
+</div>
+<div id="main">
+  <div id="toolbar">
+    <span style="font-size:13px;font-weight:bold;color:#60a5fa">🗺️ Map Editor</span>
+    <button onclick="newMap('field')">新規(フィールド)</button>
+    <button onclick="newMap('dungeon')">新規(ダンジョン)</button>
+    <button onclick="loadDefault()">デフォルト読み込み</button>
+    <button class="primary" onclick="exportMap()">📋 コードをコピー</button>
+    <button onclick="zoomIn()">＋</button>
+    <button onclick="zoomOut()">－</button>
+    <span style="font-size:11px;color:#64748b" id="zoom-label">1x</span>
+  </div>
+  <div id="canvas-wrap">
+    <canvas id="c"></canvas>
+  </div>
+  <div id="info">カーソル: - | 選択タイル: -</div>
+</div>
+
+<div id="output-area">
+  <div id="output-box">
+    <div style="font-weight:bold;color:#60a5fa">📋 生成コード（src/App.jsx の generateFieldMap 内に貼り付け）</div>
+    <textarea id="output-text" readonly></textarea>
+    <div class="btn-row">
+      <button onclick="copyOutput()" style="padding:8px 16px;background:#2563eb;border:none;border-radius:8px;color:#fff;cursor:pointer">コピー</button>
+      <button onclick="closeOutput()" style="padding:8px 16px;background:#374151;border:none;border-radius:8px;color:#fff;cursor:pointer">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const COLS = 30, ROWS = 22;
+const TT = {
+  GRASS:0, WATER:1, MOUNTAIN:2, FOREST:3, ROAD:4,
+  TOWN:5, DUNGEON_ENTRANCE:6, SAND:7, WALL:8, FLOOR:9,
+  DOOR:10, DUNGEON_WALL:11, DUNGEON_FLOOR:12, STAIRS_UP:13, STAIRS_DOWN:14
+};
+const TILE_INFO = [
+  { name:'草原',           key:'GRASS',            color:'#3a7d3a' },
+  { name:'水・川',         key:'WATER',            color:'#1e6ebf' },
+  { name:'山',             key:'MOUNTAIN',         color:'#9e8a6a' },
+  { name:'森',             key:'FOREST',           color:'#1f5c1f' },
+  { name:'道路',           key:'ROAD',             color:'#d4b87a' },
+  { name:'町',             key:'TOWN',             color:'#b8622d' },
+  { name:'ダンジョン入口', key:'DUNGEON_ENTRANCE',  color:'#231650' },
+  { name:'砂地',           key:'SAND',             color:'#e0ce8a' },
+  { name:'壁',             key:'WALL',             color:'#4b5563' },
+  { name:'床',             key:'FLOOR',            color:'#7a5c3a' },
+  { name:'扉',             key:'DOOR',             color:'#a0682d' },
+  { name:'ダンジョン壁',  key:'DUNGEON_WALL',      color:'#0b1020' },
+  { name:'ダンジョン床',  key:'DUNGEON_FLOOR',     color:'#3f4f63' },
+  { name:'上り階段',       key:'STAIRS_UP',        color:'#94a3b8' },
+  { name:'下り階段',       key:'STAIRS_DOWN',      color:'#64748b' },
+];
+
+let map = [], selectedTile = 0, zoom = 1.5, tool = 'pencil';
+let painting = false, rectStart = null;
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+function tileSize() { return Math.round(20 * zoom); }
+
+function initCanvas() {
+  const ts = tileSize();
+  canvas.width  = COLS * ts;
+  canvas.height = ROWS * ts;
+}
+
+function newMap(type = 'field') {
+  const fill = type === 'dungeon' ? TT.DUNGEON_WALL : TT.GRASS;
+  map = Array.from({length: ROWS}, () => Array(COLS).fill(fill));
+  draw();
+}
+
+function loadDefault() {
+  newMap('field');
+  // 川
+  for (let r=0;r<ROWS;r++){map[r][8]=TT.WATER;map[r][9]=TT.WATER;}
+  // 山
+  for(let c=20;c<26;c++)for(let r=2;r<10;r++)map[r][c]=TT.MOUNTAIN;
+  // 森
+  for(let c=2;c<7;c++)for(let r=12;r<18;r++)map[r][c]=TT.FOREST;
+  // 砂地
+  for(let c=12;c<18;c++)for(let r=16;r<22;r++)map[r][c]=TT.SAND;
+  // 道路
+  for(let c=0;c<COLS;c++)map[10][c]=TT.ROAD;
+  for(let r=0;r<ROWS;r++)map[r][14]=TT.ROAD;
+  // 町
+  for(let c=10;c<=17;c++)for(let r=6;r<=13;r++)map[r][c]=TT.TOWN;
+  for(let c=12;c<=15;c++)for(let r=9;r<=11;r++)map[r][c]=TT.ROAD;
+  // ショップ
+  for(let r=7;r<=10;r++)for(let c=12;c<=15;c++)
+    map[r][c]=(r===7||r===10||c===12||c===15)?TT.WALL:TT.FLOOR;
+  map[10][13]=TT.DOOR; map[11][13]=TT.ROAD;
+  // ダンジョン入口
+  map[18][24]=TT.DUNGEON_ENTRANCE; map[19][24]=TT.DUNGEON_ENTRANCE;
+  draw();
+}
+
+function draw(previewRect = null) {
+  const ts = tileSize();
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for (let r=0;r<ROWS;r++) {
+    for (let c=0;c<COLS;c++) {
+      let t = map[r][c];
+      if (previewRect && r>=previewRect.r1&&r<=previewRect.r2&&c>=previewRect.c1&&c<=previewRect.c2) t = selectedTile;
+      ctx.fillStyle = TILE_INFO[t]?.color || '#000';
+      ctx.fillRect(c*ts, r*ts, ts, ts);
+      if (ts >= 10) {
+        ctx.strokeStyle = 'rgba(0,0,0,0.25)';
+        ctx.lineWidth = 0.5;
+        ctx.strokeRect(c*ts+0.5, r*ts+0.5, ts-1, ts-1);
+      }
+    }
+  }
+}
+
+function posFromEvent(e) {
+  const rect = canvas.getBoundingClientRect();
+  const ts = tileSize();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const c = Math.floor((e.clientX - rect.left) * scaleX / ts);
+  const r = Math.floor((e.clientY - rect.top)  * scaleY / ts);
+  return { c, r };
+}
+
+function inBounds(c, r) { return c>=0&&c<COLS&&r>=0&&r<ROWS; }
+
+function paintTile(c, r) {
+  if (!inBounds(c, r)) return;
+  if (map[r][c] === selectedTile) return;
+  map[r][c] = selectedTile;
+}
+
+function fill(c, r, target) {
+  if (!inBounds(c, r) || map[r][c] !== target || map[r][c] === selectedTile) return;
+  map[r][c] = selectedTile;
+  fill(c+1,r,target); fill(c-1,r,target);
+  fill(c,r+1,target); fill(c,r-1,target);
+}
+
+canvas.addEventListener('mousedown', e => {
+  painting = true;
+  const {c,r} = posFromEvent(e);
+  if (tool === 'fill') { const t = map[r]?.[c]; if(t!==undefined) fill(c,r,t); draw(); }
+  else if (tool === 'rect') { rectStart = {c,r}; }
+  else { paintTile(c,r); draw(); }
+});
+canvas.addEventListener('mousemove', e => {
+  const {c,r} = posFromEvent(e);
+  document.getElementById('info').textContent = `カーソル: (${c}, ${r}) | 選択タイル: ${TILE_INFO[selectedTile]?.name}`;
+  if (!painting) return;
+  if (tool === 'pencil') { paintTile(c,r); draw(); }
+  else if (tool === 'rect' && rectStart) {
+    const r1=Math.min(rectStart.r,r), r2=Math.max(rectStart.r,r);
+    const c1=Math.min(rectStart.c,c), c2=Math.max(rectStart.c,c);
+    draw({r1,r2,c1,c2});
+  }
+});
+canvas.addEventListener('mouseup', e => {
+  if (tool === 'rect' && rectStart) {
+    const {c,r} = posFromEvent(e);
+    const r1=Math.min(rectStart.r,r), r2=Math.max(rectStart.r,r);
+    const c1=Math.min(rectStart.c,c), c2=Math.max(rectStart.c,c);
+    for(let rr=r1;rr<=r2;rr++) for(let cc=c1;cc<=c2;cc++) paintTile(cc,rr);
+    rectStart = null;
+  }
+  painting = false;
+  draw();
+});
+canvas.addEventListener('mouseleave', ()=>{ painting=false; rectStart=null; draw(); });
+
+function setTool(t) {
+  tool = t;
+  ['pencil','fill','rect'].forEach(n => {
+    document.getElementById('btn-'+n).style.background = n===t ? '#1e3a5f' : '';
+  });
+}
+
+function zoomIn()  { zoom = Math.min(4, zoom + 0.25); initCanvas(); draw(); document.getElementById('zoom-label').textContent = zoom.toFixed(2)+'x'; }
+function zoomOut() { zoom = Math.max(0.5, zoom - 0.25); initCanvas(); draw(); document.getElementById('zoom-label').textContent = zoom.toFixed(2)+'x'; }
+
+function exportMap() {
+  // マップ配列を比較して差分だけコードにする
+  const defaultMap = buildDefault();
+  const lines = [];
+  lines.push('// ===== マップエディタで生成 =====');
+  lines.push('const map = Array.from({ length: ROWS }, () => Array(COLS).fill(TILE_TYPES.GRASS));');
+  lines.push('');
+
+  // RLEで効率よく出力
+  const ranges = [];
+  for (let r=0;r<ROWS;r++) {
+    for (let c=0;c<COLS;c++) {
+      const t = map[r][c];
+      if (t === defaultMap[r][c]) continue;
+      const key = TILE_INFO[t]?.key || 'GRASS';
+      // 同じタイルが横に続く場合はfor文に
+      let len = 1;
+      while (c+len<COLS && map[r][c+len]===t) len++;
+      if (len > 2) {
+        lines.push(`for (let c=${c}; c<${c+len}; c++) map[${r}][c] = TILE_TYPES.${key};`);
+        c += len - 1;
+      } else {
+        lines.push(`map[${r}][${c}] = TILE_TYPES.${key};`);
+      }
+    }
+  }
+  lines.push('');
+  lines.push('return map;');
+
+  document.getElementById('output-text').value = lines.join('\n');
+  document.getElementById('output-area').classList.add('show');
+}
+
+function buildDefault() {
+  const m = Array.from({length:ROWS},()=>Array(COLS).fill(TT.GRASS));
+  return m;
+}
+
+function copyOutput() {
+  const ta = document.getElementById('output-text');
+  ta.select();
+  document.execCommand('copy');
+  alert('コピーしました！\nsrc/App.jsx の generateFieldMap 関数の中身と置き換えてください。');
+}
+function closeOutput() { document.getElementById('output-area').classList.remove('show'); }
+
+// パレット生成
+const palette = document.getElementById('palette');
+TILE_INFO.forEach((info, i) => {
+  const btn = document.createElement('button');
+  btn.className = 'tile-btn' + (i===0?' selected':'');
+  btn.innerHTML = `<span class="tile-swatch" style="background:${info.color}"></span>${info.name}`;
+  btn.onclick = () => {
+    selectedTile = i;
+    document.querySelectorAll('.tile-btn').forEach(b=>b.classList.remove('selected'));
+    btn.classList.add('selected');
+  };
+  palette.appendChild(btn);
+});
+
+// 初期化
+initCanvas();
+loadDefault();
+</script>
+</body>
+</html>

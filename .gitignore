@@ -1,33 +1,39 @@
-# Logs
-logs
+# 依存パッケージ（容量大・npm installで再生成できる）
+node_modules/
+
+# ビルド成果物
+dist/
+build/
+
+# ログファイル（マイクラの経験から：放置すると巨大になる）
 *.log
+logs/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
 
-node_modules
-dist
-dist-ssr
-*.local
+# 環境変数・秘密情報
+.env
+.env.local
+.env.*.local
 
-# Editor directories and files
-.vscode/*
-!.vscode/extensions.json
-.idea
-.DS_Store
+# エディタの設定
+.vscode/
+.idea/
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
-*.sw?
 
-# local patch scripts / backups
-fix*.cjs
-*.bak*
-*.before_*
-restore_*.ps1
-restore_*.bat
-README_fix*.txt
-old_fixes/
+# OS生成ファイル
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# バックアップファイル（Gitで管理するので不要）
+*.bak
+*.backup
+
+# キャッシュ
+.cache/
+.vite/
