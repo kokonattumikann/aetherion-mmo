@@ -711,76 +711,61 @@ function MMO() {
         remotePlayersRef.current = next;
       }
 
-      // ONLINE_MONSTER_CHEST_RECEIVE_V1
+      // モンスター状態同期（1回だけ処理）
       if (msg.type === "monsterState" && msg.monster && st) {
         const mm = st.monsters?.find((x) => String(x.id) === String(msg.monster.id));
         if (mm) {
-          mm.hp = msg.monster.hp;
+          const old = mm.hp;
+          mm.hp    = msg.monster.hp;
           mm.alive = msg.monster.alive;
-          if (typeof msg.monster.x === "number") mm.x = msg.monster.x;
-          if (typeof msg.monster.y === "number") mm.y = msg.monster.y;
-          mm.hurt = 8;
+          mm.x = mm.tx = msg.monster.x;
+          mm.y = mm.ty = msg.monster.y;
+          mm.hurt = 12;
+          mm._lastHp = mm.hp;
+          const dd = typeof msg.dmg === "number" ? msg.dmg : Math.max(0, Math.round(old - mm.hp));
+          if (dd > 0) {
+            spawnFloatingText(st, mm.x, mm.y - 24, "-" + dd, "#e2e8f0");
+            spawnParticles(st, mm.x, mm.y, "#e2e8f0", 8);
+          }
         }
       }
-      if (msg.type === "chestOpen" && msg.chestId && st?.chests) {
-        const cc = st.chests.find((x) => String(x.id) === String(msg.chestId));
-        if (cc) cc.opened = true;
-      }
-      if (msg.type === "welcome" && st) {
-        if (Array.isArray(msg.monsters)) msg.monsters.forEach((ms) => {
-          const mm = st.monsters?.find((x) => String(x.id) === String(ms.id));
-          if (mm) { mm.hp = ms.hp; mm.alive = ms.alive; }
-        });
-        if (Array.isArray(msg.chests) && st.chests) msg.chests.forEach((cs) => {
-          const cc = st.chests.find((x) => String(x.id) === String(cs.id));
-          if (cc) cc.opened = !!cs.opened;
-        });
-      }
-      if (msg.type === "state" && st) {
-        if (Array.isArray(msg.monsters)) msg.monsters.forEach((ms) => {
-          const mm = st.monsters?.find((x) => String(x.id) === String(ms.id));
-          if (mm) { mm.hp = ms.hp; mm.alive = ms.alive; }
-        });
-        if (Array.isArray(msg.chests) && st.chests) msg.chests.forEach((cs) => {
-          const cc = st.chests.find((x) => String(x.id) === String(cs.id));
-          if (cc) cc.opened = !!cs.opened;
-        });
+
+      // 宝箱オープン同期（1回だけ処理）
+      if (msg.type === "chestOpen" && msg.chestId && st) {
+        const chestId = String(msg.chestId);
+        const findAndOpen = (arr) => { const c = arr?.find((x) => String(x.id) === chestId); if (c) c.opened = true; };
+        findAndOpen(st.chests);
+        findAndOpen(st.field?.chests);
+        findAndOpen(st.dungeon?.chests);
       }
 
-      // SERVER_AUTHORITATIVE_WORLD_RECEIVE
+      // ワールド同期（1回だけ処理）
       if ((msg.type === "welcome" || msg.type === "state") && st) applyServerWorld(msg);
-      if (msg.type === "monsterState" && msg.monster && st) { const mm = st.monsters?.find((x) => String(x.id) === String(msg.monster.id)); if (mm) { mm.hp = msg.monster.hp; mm.alive = msg.monster.alive; mm.x = msg.monster.x; mm.y = msg.monster.y; mm.hurt = 10; mm._lastHp = msg.monster.hp; } }
-      if (msg.type === "itemDrop" && st) {
 
+      // アイテムドロップ
+      if (msg.type === "itemDrop" && st) {
         const item = ITEM_TYPES[msg.itemIndex || 0] || ITEM_TYPES[0];
-        if (typeof addInventoryItem === "function") addInventoryItem(st, item, msg.qty || 1);
-        else {
-          const ex = st.inventory.find((i) => i.name === item.name);
-          if (ex) ex.qty += msg.qty || 1; else st.inventory.push({ ...item, qty: msg.qty || 1 });
-        }
+        addInventoryItem(st, item, msg.qty || 1);
         spawnFloatingText(st, st.player.x, st.player.y - 70, item.name + " DROP", "#4ade80");
       }
+
+      // スポーン予告
       if (msg.type === "spawnWarning" && st) {
         st.spawnWarnings = st.spawnWarnings || [];
         st.spawnWarnings.push({ id: msg.id, x: msg.x, y: msg.y, until: Date.now() + (msg.ms || 3000) });
       }
-if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc = st.chests.find((x) => String(x.id) === String(msg.chestId)); if (cc) cc.opened = true; }
 
-      // SERVER_WORLD_RECEIVE_V2
-      if ((msg.type === "welcome" || msg.type === "state") && st) applyServerWorld(msg);
-      if (msg.type === "monsterState" && msg.monster && st) { const mm = st.monsters?.find((x) => String(x.id) === String(msg.monster.id)); if (mm) { const old = mm.hp; mm.hp = msg.monster.hp; mm.alive = msg.monster.alive; mm.x = msg.monster.x; mm.y = msg.monster.y; mm.tx = msg.monster.x; mm.ty = msg.monster.y; mm.hurt = 12; mm._lastHp = msg.monster.hp; if (typeof msg.dmg === "number" && msg.dmg > 0) spawnFloatingText(st, mm.x, mm.y - 24, "-" + msg.dmg, "#e2e8f0"); else if (old > mm.hp) spawnFloatingText(st, mm.x, mm.y - 24, "-" + Math.round(old - mm.hp), "#e2e8f0"); } }
-if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc = st.chests.find((x) => String(x.id) === String(msg.chestId)); if (cc) cc.opened = true; }
-
-      // SERVER_WORLD_RECEIVE_V3
-      if ((msg.type === "welcome" || msg.type === "state") && st) applyServerWorld(msg);
-      if (msg.type === "monsterState" && msg.monster && st && st.mode === "field") { const mm = st.monsters?.find((x)=>String(x.id)===String(msg.monster.id)); if (mm) { const old=mm.hp; mm.hp=msg.monster.hp; mm.alive=msg.monster.alive; mm.x=msg.monster.x; mm.y=msg.monster.y; mm.tx=msg.monster.x; mm.ty=msg.monster.y; mm.hurt=12; mm._lastHp=msg.monster.hp; const dd=typeof msg.dmg==="number"?msg.dmg:Math.max(0,Math.round(old-mm.hp)); if(dd>0) { spawnFloatingText(st,mm.x,mm.y-24,"-"+dd,"#e2e8f0"); spawnParticles(st, mm.x, mm.y, "#e2e8f0", 10); } } }
-if (msg.type === "chestOpen" && msg.chestId && st?.field?.chests) { const cc=st.field.chests.find((x)=>String(x.id)===String(msg.chestId)); if(cc) cc.opened=true; if(st.mode==="field"&&st.chests) { const c2=st.chests.find((x)=>String(x.id)===String(msg.chestId)); if(c2)c2.opened=true; } }
-
-      
-      if ((msg.type === "welcome" || msg.type === "state") && st) applyServerWorld(msg);
-      if (msg.type === "monsterState" && msg.monster && st) { const mm = st.monsters?.find(x=>String(x.id)===String(msg.monster.id)); if (mm) { const old=mm.hp; mm.hp=msg.monster.hp; mm.alive=msg.monster.alive; mm.x=msg.monster.x; mm.y=msg.monster.y; mm.tx=msg.monster.x; mm.ty=msg.monster.y; mm.hurt=12; mm._lastHp=msg.monster.hp; const dd=typeof msg.dmg==="number"?msg.dmg:Math.max(0,Math.round(old-mm.hp)); if(dd>0) { spawnFloatingText(st,mm.x,mm.y-24,"-"+dd,"#e2e8f0"); spawnParticles(st, mm.x, mm.y, "#e2e8f0", 10); } } }
-      if (msg.type === "playerDamage" && st) { const p=st.player; if (p.dead) return; const dmg=msg.dmg||1; p.hp=Math.max(0,p.hp-dmg); p.invincible=45; spawnFloatingText(st,p.x,p.y-22,"-"+dmg,"#ef4444"); spawnParticles(st,p.x,p.y,"#ef4444",6); if(p.hp<=0&&!p.dead) knockDownPlayer(st); }
-if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc=st.chests.find(x=>String(x.id)===String(msg.chestId)); if(cc) cc.opened=true; }
+      // プレイヤーダメージ
+      if (msg.type === "playerDamage" && st) {
+        const p = st.player;
+        if (p.dead) return;
+        const dmg = msg.dmg || 1;
+        p.hp = Math.max(0, p.hp - dmg);
+        p.invincible = 45;
+        spawnFloatingText(st, p.x, p.y - 22, "-" + dmg, "#ef4444");
+        spawnParticles(st, p.x, p.y, "#ef4444", 6);
+        if (p.hp <= 0 && !p.dead) knockDownPlayer(st);
+      }
 
 
       if (msg.type === "attackFx" && st) {
@@ -975,11 +960,14 @@ if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc=st.chests.
     s.particles.forEach((pt) => { pt.x += pt.vx; pt.y += pt.vy; pt.vy += 0.08; pt.life--; pt.alpha = pt.life / pt.maxLife; });
 
     s.floatingTexts = s.floatingTexts.filter((ft) => ft.life > 0);
+    if (s.floatingTexts.length > 30) s.floatingTexts.splice(0, s.floatingTexts.length - 30);
     s.floatingTexts.forEach((ft) => { ft.y -= 0.8; ft.life--; ft.alpha = ft.life / ft.maxLife; });
+    // spawnWarningsの期限切れを削除
+    if (s.spawnWarnings) s.spawnWarnings = s.spawnWarnings.filter((w) => Date.now() < w.until);
 
     if (p.hp <= 0 && !p.dead) knockDownPlayer(s);
 
-    if (s.tick % 120 === 0) {
+    if (s.tick % 600 === 0) { // 10秒ごとに自動セーブ
       saveGameSnapshot(s);
       setSavedGame(loadSavedGame());
     }
@@ -1011,30 +999,44 @@ if (msg.type === "chestOpen" && msg.chestId && st?.chests) { const cc=st.chests.
   }
 
   
-function addItemToInventorySafe(s, item, qty = 1) {
+function addInventoryItem(s, item, qty = 1) {
   if (!s || !item) return;
   const ex = s.inventory.find((i) => i.name === item.name);
   if (ex) ex.qty += qty;
   else s.inventory.push({ ...item, qty });
 }
-function updateChestsV2() {
+function updateChests() {
   const st = stateRef.current;
   if (!st || !st.chests || !st.player) return;
   const p = st.player;
   st.chests.forEach((ch) => {
     if (!ch || ch.opened) return;
     if (dist(p.x, p.y, ch.x, ch.y) < TILE * 0.95) {
-      const online = wsRef.current && wsRef.current.readyState === WebSocket.OPEN && typeof syncChestOpen === "function";
       ch.opened = true;
-      if (online) {
-        syncChestOpen(ch);
-        spawnFloatingText(st, ch.x, ch.y - 22, "OPEN", "#ffd700");
+      // オンライン時はサーバーに通知（報酬はサーバーから返ってくる）
+      if (syncChestOpen(ch)) {
+        spawnFloatingText(st, ch.x, ch.y - 22, "OPEN!", "#ffd700");
         spawnParticles(st, ch.x, ch.y, "#ffd700", 12);
         return;
       }
-      if (ch.reward?.kind === "gold") { p.gold += ch.reward.gold || 0; spawnFloatingText(st, ch.x, ch.y - 24, "+" + (ch.reward.gold || 0) + "G", "#ffd700"); }
-      else if (ch.reward?.kind === "item") { const item = ITEM_TYPES[ch.reward.itemIndex || 0] || ITEM_TYPES[0]; addItemToInventorySafe(st, item, ch.reward.qty || 1); spawnFloatingText(st, ch.x, ch.y - 24, item.name + " GET", "#4ade80"); }
-      else if (ch.reward?.item) addItemToInventorySafe(st, ch.reward.item, ch.reward.item.qty || 1);
+      // オフライン時はローカルで報酬処理
+      const r = ch.reward;
+      if (!r) { spawnParticles(st, ch.x, ch.y, "#ffd700", 12); return; }
+      if (r.kind === "gold") {
+        p.gold += r.gold || 0;
+        spawnFloatingText(st, ch.x, ch.y - 24, "+" + (r.gold || 0) + "G", "#ffd700");
+      } else if (r.kind === "weapon") {
+        const weapon = WEAPON_TYPES[r.weaponIndex || 0] || WEAPON_TYPES[0];
+        addInventoryItem(st, weapon, 1);
+        spawnFloatingText(st, ch.x, ch.y - 24, weapon.name + " GET!", "#fbbf24");
+      } else if (r.kind === "item") {
+        const item = ITEM_TYPES[r.itemIndex || 0] || ITEM_TYPES[0];
+        addInventoryItem(st, item, r.qty || 1);
+        spawnFloatingText(st, ch.x, ch.y - 24, item.name + " GET!", "#4ade80");
+      } else if (r.item) {
+        addInventoryItem(st, r.item, r.item.qty || 1);
+        spawnFloatingText(st, ch.x, ch.y - 24, (r.item.name || "ITEM") + " GET!", "#4ade80");
+      }
       spawnParticles(st, ch.x, ch.y, "#ffd700", 18);
       !mute && sfxRef.current?.play("coin");
     }
@@ -1078,26 +1080,6 @@ function saveGameSnapshot(st) {
 }
 
 
-function addInventoryItem(st, item, qty = 1) { if (!st || !item) return; const ex = st.inventory.find((i) => i.name === item.name); if (ex) ex.qty += qty; else st.inventory.push({ ...item, qty }); }
-function updateChests() {
-  const st = stateRef.current; if (!st || !st.player) return;
-  const list = st.chests || st.field?.chests || [];
-  if (!list.length) return;
-  const p = st.player;
-  list.forEach((ch) => {
-    if (!ch || ch.opened) return;
-    if (dist(p.x, p.y, ch.x, ch.y) < TILE * 1.15) {
-      ch.opened = true;
-      const online = wsRef.current && wsRef.current.readyState === WebSocket.OPEN && typeof syncChestOpen === "function";
-      if (online) { syncChestOpen(ch); spawnFloatingText(st, ch.x, ch.y - 24, "OPEN", "#ffd700"); spawnParticles(st, ch.x, ch.y, "#ffd700", 14); return; }
-      if (ch.reward?.kind === "gold") { p.gold += ch.reward.gold || 0; spawnFloatingText(st, ch.x, ch.y - 24, "+" + (ch.reward.gold || 0) + "G", "#ffd700"); }
-      else if (ch.reward?.kind === "item") { const item = ITEM_TYPES[ch.reward.itemIndex || 0] || ITEM_TYPES[0]; addInventoryItem(st, item, ch.reward.qty || 1); spawnFloatingText(st, ch.x, ch.y - 24, item.name + " GET", "#4ade80"); }
-      else if (ch.reward?.kind === "weapon") { const weapon = WEAPON_TYPES[ch.reward.weaponIndex || 0] || WEAPON_TYPES[0]; addInventoryItem(st, weapon, 1); spawnFloatingText(st, ch.x, ch.y - 24, weapon.name + " GET", "#fbbf24"); }
-      else if (ch.reward?.item) { addInventoryItem(st, ch.reward.item, ch.reward.item.qty || 1); spawnFloatingText(st, ch.x, ch.y - 24, ch.reward.item.name + " GET", "#4ade80"); }
-      spawnParticles(st, ch.x, ch.y, "#ffd700", 18); !mute && sfxRef.current?.play("coin");
-    }
-  });
-}
 
 function updateMonsters() {
     const s = stateRef.current;
@@ -1270,7 +1252,12 @@ function updateMonsters() {
   }
 
   function spawnParticles(s, x, y, color, n) {
-    for (let i = 0; i < n; i++) {
+    const MAX_PARTICLES = 200;
+    const actual = Math.min(n, 30); // 1回のspawnは最大30個
+    if (s.particles.length + actual > MAX_PARTICLES) {
+      s.particles.splice(0, s.particles.length + actual - MAX_PARTICLES);
+    }
+    for (let i = 0; i < actual; i++) {
       const a = Math.random() * Math.PI * 2;
       const spd = 1 + Math.random() * 3;
       s.particles.push({ x, y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd - 2, color, life: 26 + randInt(0, 20), maxLife: 50, alpha: 1, size: 2.5 + Math.random() * 3 });
@@ -1672,10 +1659,7 @@ function syncMonsterState(m) {
   }));
 }
 
-function syncChestOpen(ch) {
-  if (!ch || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-  wsRef.current.send(JSON.stringify({ type: "chestOpen", chestId: ch.id }));
-}
+
 
 // ONLINE_MONSTER_CHEST_SYNC_HELPERS
 
@@ -1952,34 +1936,8 @@ function applyAOE(cx, cy, radius, dmg, color, opts = {}) {
 }
 
 
-function addItemToInventory(s, item, qty = 1) {
-  const ex = s.inventory.find((i) => i.name === item.name);
-  if (ex) ex.qty += qty;
-  else s.inventory.push({ ...item, qty });
-}
 
-function updateChests() {
-  const s = stateRef.current;
-  if (!s || !s.chests) return;
-  const p = s.player;
-  s.chests.forEach((ch) => {
-    if (ch.opened) return;
-    if (dist(p.x, p.y, ch.x, ch.y) < TILE * 0.75) {
-      if (syncChestOpen(ch)) { ch.opened = true; } else { ch.opened = true; }
-      // SERVER_FIELD_CHEST_REQUEST_V3
-      // ONLINE_CHEST_SYNC_ON_OPEN_V1
-      if (ch.reward.kind === "gold") {
-        p.gold += ch.reward.gold;
-        spawnFloatingText(s, ch.x, ch.y - 24, "+" + ch.reward.gold + "G", "#ffd700");
-      } else {
-        addItemToInventory(s, ch.reward.item, ch.reward.item.qty || 1);
-        spawnFloatingText(s, ch.x, ch.y - 24, ch.reward.item.name + "入手!", "#4ade80");
-      }
-      spawnParticles(s, ch.x, ch.y, "#ffd700", 18);
-      !mute && sfxRef.current?.play("coin");
-    }
-  });
-}
+
 
 
 function equipWeapon(item) {
