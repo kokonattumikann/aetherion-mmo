@@ -37,25 +37,40 @@ function nnum(v, def = 0) { const n = Number(v); return Number.isFinite(n) ? n :
 
 // ─── マップ生成（クライアントと同じ構造） ────────────────────
 function buildFieldMap() {
-  const m = Array.from({ length: ROWS }, () => Array(COLS).fill(TT.GRASS));
-  for (let r = 0; r < ROWS; r++) { m[r][8] = TT.WATER; m[r][9] = TT.WATER; }
-  for (let c = 20; c < 26; c++) for (let r = 2; r < 10; r++) m[r][c] = TT.MOUNTAIN;
-  for (let c = 2;  c < 7;  c++) for (let r = 12; r < 18; r++) m[r][c] = TT.FOREST;
-  for (let c = 12; c < 18; c++) for (let r = 16; r < 22; r++) m[r][c] = TT.SAND;
-  for (let c = 0; c < COLS; c++) m[10][c] = TT.ROAD;
-  for (let r = 0; r < ROWS; r++) m[r][14] = TT.ROAD;
-  for (let c = 10; c <= 17; c++) for (let r = 6;  r <= 13; r++) m[r][c] = TT.TOWN;
-  for (let c = 12; c <= 15; c++) for (let r = 9;  r <= 11; r++) m[r][c] = TT.ROAD;
-  // ショップ
+  const map = Array.from({ length: ROWS }, () => Array(COLS).fill(TT.GRASS));
+
+  // river
+  for (let r = 0; r < ROWS; r++) { map[r][8] = TT.WATER; map[r][9] = TT.WATER; }
+  // mountains
+  for (let c = 20; c < 26; c++) for (let r = 2; r < 10; r++) map[r][c] = TT.MOUNTAIN;
+  // forest
+  for (let c = 2; c < 7; c++) for (let r = 12; r < 18; r++) map[r][c] = TT.FOREST;
+  // sand
+  for (let c = 12; c < 18; c++) for (let r = 16; r < 22; r++) map[r][c] = TT.SAND;
+
+  // roads
+  for (let c = 0; c < COLS; c++) map[10][c] = TT.ROAD;
+  for (let r = 0; r < ROWS; r++) map[r][14] = TT.ROAD;
+
+  // town expanded
+  for (let c = 10; c <= 17; c++) for (let r = 6; r <= 13; r++) map[r][c] = TT.TOWN;
+  // plaza
+  for (let c = 12; c <= 15; c++) for (let r = 9; r <= 11; r++) map[r][c] = TT.ROAD;
+
+  // shop building (door on south)
   const sx0 = 12, sx1 = 15, sy0 = 7, sy1 = 10;
-  for (let r = sy0; r <= sy1; r++)
-    for (let c = sx0; c <= sx1; c++)
-      m[r][c] = (r === sy0 || r === sy1 || c === sx0 || c === sx1) ? TT.WALL : TT.FLOOR;
-  const dc = Math.floor((sx0 + sx1) / 2);
-  m[sy1][dc] = TT.DOOR; m[sy1 + 1][dc] = TT.ROAD;
-  // ダンジョン入口
-  m[18][24] = TT.DUNGEON_ENTRANCE; m[19][24] = TT.DUNGEON_ENTRANCE;
-  return m;
+  for (let r = sy0; r <= sy1; r++) for (let c = sx0; c <= sx1; c++) {
+    const border = r === sy0 || r === sy1 || c === sx0 || c === sx1;
+    map[r][c] = border ? TT.WALL : TT.FLOOR;
+  }
+  const doorC = Math.floor((sx0 + sx1) / 2);
+  map[sy1][doorC] = TT.DOOR;
+  map[sy1 + 1][doorC] = TT.ROAD;
+
+  // dungeon entrance
+  map[18][24] = TT.DUNGEON_ENTRANCE;
+  map[19][24] = TT.DUNGEON_ENTRANCE;
+  return map;
 }
 
 function buildDungeonMap() {
