@@ -9,6 +9,7 @@ import { drawEnhancedTile } from "./render/tile.js";
 import { drawMonster, drawDragonFace } from "./render/monster.js";
 import { BarUI, MobileCdBar, btnStyle, mobileBtnStyle, mobileActionBtnStyle, getAttackCdInfo, getSkillCdInfo } from "./render/ui.js";
 
+export default function App() {
   return <MMO />;
 }
 
@@ -305,7 +306,7 @@ function MMO() {
           const y = typeof msg.y === "number" ? msg.y : op?.y;
           if (typeof x === "number" && typeof y === "number") {
             spawnParticles(st, x, y, "#ef4444", 9);
-            // dmg表示は被弾者のローカルのみ（二重表示防止）;
+            // 被弾テキストは被弾者側のみ（二重表示防止）;
           }
         }
       }
@@ -1417,6 +1418,7 @@ function applyServerWorld(msg) {
   if (Array.isArray(msg.dungeonChests) && st.mode === "dungeon" && !Array.isArray(msg.dungeonFloors)) { st.chests = msg.dungeonChests.map(ch=>({id:ch.id,x:ch.x,y:ch.y,opened:!!ch.opened,reward:ch.reward})); if (!st.dungeon) st.dungeon = {}; st.dungeon.chests = st.chests; }
 }
 function sendHitMonster(m, dmg) { if (!m || !m.serverOwned || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return false; wsRef.current.send(JSON.stringify({ type: "hitMonster", id: m.id, dmg: Math.max(1, Math.round(dmg || 1)) })); return true; }
+function syncMonsterState(m) { const before = m?._lastHp ?? m?.maxHp ?? 1; const dmg = Math.max(1, Math.round(before - (m?.hp ?? before)) || 1); if (sendHitMonster(m,dmg) && m) m.hp = Math.max(1,before); }
 function syncChestOpen(ch) { if (!ch || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return false; wsRef.current.send(JSON.stringify({ type: "openChest", id: ch.id })); return true; }
 // SERVER_AUTHORITATIVE_WORLD_HELPERS
 function applyAOE(cx, cy, radius, dmg, color, opts = {}) {
