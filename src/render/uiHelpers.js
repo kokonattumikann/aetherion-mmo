@@ -1,32 +1,27 @@
-// render/ui.js — UIコンポーネント・スタイル
-import React from "react";
+// render/uiHelpers.js — UI用の計算関数・スタイル関数（JSXを含まない）
 import { BASIC_ATTACK_CD_MS } from "../constants.js";
 
-export function BarUI({ label, cur, max, color }) {
-  const pct = Math.max(0, Math.min(1, cur / (max || 1)));
-  const widthStr = (pct * 100) + "%";
-  return (
-    <div style={{ marginBottom: 8 }}>
-      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#94a3b8", marginBottom: 3 }}>
-        <span>{label}</span>
-        <span>{cur}/{max}</span>
-      </div>
-      <div style={{ height: 10, background: "rgba(255,255,255,0.08)", borderRadius: 6, overflow: "hidden" }}>
-        <div style={{
-          height: "100%",
-          width: widthStr,
-          background: color,
-          borderRadius: 6,
-          transition: "width 0.15s linear",
-          boxShadow: "0 0 10px " + color + "66",
-        }} />
-      </div>
-    </div>
-  );
+// 通常攻撃のクールタイム情報を計算する
+export function getAttackCdInfo(ui) {
+  const now = Date.now();
+  const readyAt = Number(ui?.basicAttackReadyAt || 0);
+  const cdMs = BASIC_ATTACK_CD_MS;
+  const remainMs = Math.max(0, readyAt - now);
+  return { active: remainMs > 0, text: remainMs > 0 ? (remainMs / 1000).toFixed(1) + "s" : "OK", ratio: remainMs > 0 ? remainMs / cdMs : 0 };
 }
+
+// スキルのクールタイム情報を計算する
+export function getSkillCdInfo(ui, idx) {
+  const sk = ui?.skills?.[idx];
+  const cd = Math.max(0, Number(sk?.cd || 0));
+  const maxCd = Math.max(1, Number(sk?.maxCd || sk?.cooldown || sk?.cooldownMax || sk?.baseCd || sk?.cdMax || sk?.cd || 1));
+  return { active: cd > 0, text: cd > 0 ? Math.ceil(cd / 60) + "s" : "OK", ratio: cd > 0 ? cd / maxCd : 0 };
+}
+
 export function mobileBtnStyle() {
   return { width: 52, height: 52, borderRadius: 14, border: "1px solid rgba(255,255,255,0.22)", background: "rgba(255,255,255,0.14)", color: "#fff", fontWeight: 900, fontSize: 16, touchAction: "none" };
 }
+
 export function mobileActionBtnStyle() {
   return { height: 50, borderRadius: 14, border: "1px solid rgba(255,255,255,0.22)", background: "rgba(124,58,237,0.76)", color: "#fff", fontWeight: 900, fontSize: 13, touchAction: "none" };
 }
@@ -44,6 +39,3 @@ export function btnStyle(color, outline = false) {
     fontFamily: "'Noto Sans JP', sans-serif",
   };
 }
-
-
-

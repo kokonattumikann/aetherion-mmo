@@ -1,6 +1,7 @@
 // render/monster.js — モンスター描画
 // モンスターの見た目を変えたい → ここを編集
 // family: slime / goblin / skeleton / ogre / dragon / metal_slime
+import { DIR } from "../constants.js";
 
 export function drawMonster(ctx, m, x, y, sz, tick) {
   if (!m || !m.alive) return;

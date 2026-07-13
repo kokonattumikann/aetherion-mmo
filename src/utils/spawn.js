@@ -1,6 +1,7 @@
 // utils/spawn.js — モンスター・宝箱のスポーン
-import { TILE, COLS, ROWS, TILE_TYPES, MONSTER_TYPES, ITEM_TYPES } from "../constants.js";
+import { TILE, COLS, ROWS, TILE_TYPES, MONSTER_TYPES, ITEM_TYPES, CLASSES } from "../constants.js";
 import { randInt, isPassableTile, uid } from "./helpers.js";
+import { generateDungeonMap } from "./maps.js";
 
 export function spawnMonsters(map, mode = "field", floor = 1) {
   const monsters = [];
@@ -68,7 +69,7 @@ export function spawnChests(map, count = 6) {
   return chests;
 }
 
-function createDungeonFloor(floor = 1) {
+export function createDungeonFloor(floor = 1) {
   const dg = generateDungeonMap(uid() + floor * 9973);
   return {
     floor,

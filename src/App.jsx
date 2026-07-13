@@ -1,13 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BASIC_ATTACK_CD_MS, SAVE_KEY, TILE, COLS, ROWS, BASE_W, BASE_H, PANEL_W, DIR, TILE_TYPES, MONSTER_TYPES, ITEM_TYPES, WEAPON_TYPES, CLASSES } from "./constants.js";
-import { uid, randInt, clamp, dist, safeNum, tileAt, isPassableTile, isProjectilePassable, dirVec, tileColor } from "./utils/helpers.js";
-import { generateFieldMap, generateDungeonMap } from "./utils/maps.js";
-import { spawnMonsters, spawnChests, randomChestReward } from "./utils/spawn.js";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BASIC_ATTACK_CD_MS, SAVE_KEY, MAX_DUNGEON_FLOORS, DOWNED_GRACE_MS, TILE, COLS, ROWS, VIEW_COLS, VIEW_ROWS, BASE_W, BASE_H, PANEL_W, DIR, TILE_TYPES, MONSTER_TYPES, ITEM_TYPES, WEAPON_TYPES, CLASSES } from "./constants.js";
+import { uid, randInt, clamp, dist, tileAt, isPassableTile, isProjectilePassable, dirVec, tileColor } from "./utils/helpers.js";
+import { generateFieldMap } from "./utils/maps.js";
+import { spawnMonsters, spawnChests, createDungeonFloor } from "./utils/spawn.js";
 import { createSfxEngine } from "./utils/sfx.js";
 import { drawSprite12, classPalette } from "./render/sprite.js";
 import { drawEnhancedTile } from "./render/tile.js";
 import { drawMonster, drawDragonFace } from "./render/monster.js";
-import { BarUI, MobileCdBar, btnStyle, mobileBtnStyle, mobileActionBtnStyle, getAttackCdInfo, getSkillCdInfo } from "./render/ui.js";
+import { BarUI, MobileCdBar } from "./render/ui.jsx";
+import { btnStyle, mobileBtnStyle, mobileActionBtnStyle, getAttackCdInfo, getSkillCdInfo } from "./render/uiHelpers.js";
 
 export default function App() {
   return <MMO />;
@@ -23,7 +24,7 @@ function MMO() {
   const sfxRef = useRef(null);
   const audioUnlockedRef = useRef(false);
   const footstepRef = useRef({ last: 0 });
-  // ONLINE_SYNC_REFS
+  // オンライン通信用の参照(自分のID・WebSocket接続)
   const onlineIdRef = useRef("p_" + Math.random().toString(36).slice(2));
   const wsRef = useRef(null);
   const remotePlayersRef = useRef({});
@@ -150,7 +151,7 @@ function MMO() {
         audioUnlockedRef.current = true;
         try { await sfxRef.current.ensure(); } catch {}
       }
-      if (["1", "2", "3", "4"].includes(e.key)) useSkill(parseInt(e.key, 10) - 1);
+      if (["1", "2", "3", "4"].includes(e.key)) castSkill(parseInt(e.key, 10) - 1);
       if (e.key === " ") basicAttack();
       if ([" ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) e.preventDefault();
     };
@@ -200,7 +201,7 @@ function MMO() {
   }
 
 
-  // ONLINE_SYNC_EFFECT_V2
+  // WebSocketサーバーへ接続するためのuseEffect
   useEffect(() => {
     if (screen !== "game") return;
     const proto = window.location.protocol === "https:" ? "wss" : "ws";
@@ -498,7 +499,7 @@ function MMO() {
     }
 
 
-    // ONLINE_SYNC_SEND_UPDATE_V2
+    // 自分の状態を一定間隔でサーバーへ送信
     if (s.tick % 6 === 0 && wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
       const payload = playerSyncPayload("update");
       if (payload) wsRef.current.send(JSON.stringify(payload));
@@ -724,10 +725,7 @@ function updateMonsters() {
           !mute && sfxRef.current?.play("hit");
           if (pr.kind === "slow") m.slow = 120;
           syncMonsterState(m);
-          // ONLINE_MONSTER_SYNC_AFTER_HIT_V1
-          syncMonsterState(m);
-      // ONLINE_MONSTER_SYNC_AFTER_HIT_V1
-      if (m.hp <= 0) { if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) m.hp = 1; else killMonster(m); }
+          if (m.hp <= 0) { if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) m.hp = 1; else killMonster(m); }
           if (!pr.pierce) pr.life = 0;
         }
       });
@@ -913,14 +911,6 @@ function updateMonsters() {
     if (melee) {
       const cx = p.x + vx * TILE * 0.75;
       const cy = p.y + vy * TILE * 0.75;
-// ============================================================
-// ✅ v3.2 の「792行目（cy を計算した直後）」から下を全部ここに置き換え/追記してください
-// 使い方：
-// 1) src/App.jsx を開く
-// 2) いま止まっている行（`const cy = p.y + vy * TILE * 0.75;`）の “次の行” に、
-//    このコードを「そのまま最後まで」貼り付ける
-// 3) 保存
-// ============================================================
 
     if (p) p.basicAttackReadyAt = Date.now() + cdMs;
     const dmgMul = p.class === "healer" ? (p.buffs.holyPower > 0 ? 1.55 : 1.25) : 0.9;
@@ -935,16 +925,12 @@ function updateMonsters() {
         const real = Math.max(1, Math.round(dmg) - m.def);
         m.hp -= real;
         m.hurt = 10;
-          syncMonsterState(m);
-          // SERVER_AUTHORITATIVE_HIT_SEND_PATCH
         spawnFloatingText(s, m.x, m.y - 24, `-${real}`, "#e2e8f0");
         spawnParticles(s, m.x, m.y, "#e2e8f0", 8);
+        sendAttackFx(m, "#e2e8f0", "melee");
         !mute && sfxRef.current?.play("hit");
         syncMonsterState(m);
-          // ONLINE_MONSTER_SYNC_AFTER_HIT_V1
-          syncMonsterState(m);
-      // ONLINE_MONSTER_SYNC_AFTER_HIT_V1
-      if (m.hp <= 0) { if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) m.hp = 1; else killMonster(m); }
+        if (m.hp <= 0) { if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) m.hp = 1; else killMonster(m); }
       }
     });
 
@@ -980,7 +966,7 @@ function updateMonsters() {
   !mute && sfxRef.current?.play("skill");
 }
 
-function useSkill(idx) {
+function castSkill(idx) {
   const s = stateRef.current;
   if (!s) return;
   const p = s.player;
@@ -1073,8 +1059,6 @@ function useSkill(idx) {
   // dash
   if (sk.kind === "dash") {
     const dash = TILE * sk.range;
-    const nx = p.x + vx * dash;
-    const ny = p.y + vy * dash;
     // step-wise collision
     const steps = 8;
     for (let i = 0; i < steps; i++) {
@@ -1174,19 +1158,6 @@ function useSkill(idx) {
 }
 
 
-function syncMonsterState(m) {
-
-  sendAttackFx(m);
-  if (!m || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-  wsRef.current.send(JSON.stringify({
-    type: "monsterState",
-    monster: { id: m.id, hp: m.hp, alive: !!m.alive, x: m.x, y: m.y }
-  }));
-}
-
-
-
-// ONLINE_MONSTER_CHEST_SYNC_HELPERS
 
 
 function normalizeRemotePlayer(pl) {
@@ -1303,22 +1274,6 @@ function sendAttackFx(target, color = "#fbbf24", kind = "skill") {
   }));
 }
 
-function sendAttackFx(target) {
-  const st = stateRef.current;
-  if (!st || !target || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
-  const p = st.player;
-  wsRef.current.send(JSON.stringify({
-    type: "attackFx",
-    id: onlineIdRef.current,
-    mode: st.mode || "field",
-    x: p.x,
-    y: p.y,
-    tx: target.x,
-    ty: target.y,
-    color: "#e2e8f0",
-  }));
-}
-
 function monsterFromServer(sm, prev = null) {
   const type = MONSTER_TYPES[sm.typeIndex ?? 0] || MONSTER_TYPES[0];
   const oldHp = prev?._lastHp ?? prev?.hp ?? sm.hp ?? sm.maxHp ?? type.hp;
@@ -1418,7 +1373,13 @@ function applyServerWorld(msg) {
   if (Array.isArray(msg.dungeonChests) && st.mode === "dungeon" && !Array.isArray(msg.dungeonFloors)) { st.chests = msg.dungeonChests.map(ch=>({id:ch.id,x:ch.x,y:ch.y,opened:!!ch.opened,reward:ch.reward})); if (!st.dungeon) st.dungeon = {}; st.dungeon.chests = st.chests; }
 }
 function sendHitMonster(m, dmg) { if (!m || !m.serverOwned || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return false; wsRef.current.send(JSON.stringify({ type: "hitMonster", id: m.id, dmg: Math.max(1, Math.round(dmg || 1)) })); return true; }
-function syncMonsterState(m) { const before = m?._lastHp ?? m?.maxHp ?? 1; const dmg = Math.max(1, Math.round(before - (m?.hp ?? before)) || 1); if (sendHitMonster(m,dmg) && m) m.hp = Math.max(1,before); }
+// モンスターへのダメージ差分をサーバーへ送信し、サーバー側の最新HPが届くまでローカルHPを一旦戻しておく
+// (サーバーは "hitMonster" というメッセージ形式でしかダメージを受け付けないため、この形式で送る)
+function syncMonsterState(m) {
+  const before = m?._lastHp ?? m?.maxHp ?? 1;
+  const dmg = Math.max(1, Math.round(before - (m?.hp ?? before)) || 1);
+  if (sendHitMonster(m, dmg) && m) m.hp = Math.max(1, before);
+}
 function syncChestOpen(ch) { if (!ch || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return false; wsRef.current.send(JSON.stringify({ type: "openChest", id: ch.id })); return true; }
 // SERVER_AUTHORITATIVE_WORLD_HELPERS
 function applyAOE(cx, cy, radius, dmg, color, opts = {}) {
@@ -1437,16 +1398,11 @@ function applyAOE(cx, cy, radius, dmg, color, opts = {}) {
       const real = Math.max(1, Math.round(base) - m.def);
       m.hp -= real;
       m.hurt = 12;
-          syncMonsterState(m);
-          // SERVER_AUTHORITATIVE_HIT_SEND_PATCH
       if (opts.slow) m.slow = 120;
       spawnFloatingText(s, m.x, m.y - 24, `${crit ? "CRIT " : ""}-${real}`, crit ? "#f97316" : color);
       spawnParticles(s, m.x, m.y, color, 10);
-          sendAttackFx(m, color, "skill");
+      sendAttackFx(m, color, "skill");
       syncMonsterState(m);
-          // ONLINE_MONSTER_SYNC_AFTER_HIT_V1
-          syncMonsterState(m);
-      // ONLINE_MONSTER_SYNC_AFTER_HIT_V1
       if (m.hp <= 0) { if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) m.hp = 1; else killMonster(m); }
     }
   });
@@ -1483,7 +1439,7 @@ function equipWeapon(item) {
 }
 
 
-function useItem(idx) {
+function consumeItem(idx) {
   const s = stateRef.current;
   if (!s) return;
   const item = s.inventory[idx];
@@ -1623,7 +1579,7 @@ function sendChat(msg) {
   if (!t) return;
   s.chat.push({ from: s.player.name, text: t });
   if (s.chat.length > 30) s.chat.shift();
-  // ONLINE_SYNC_SEND_CHAT
+  // チャットメッセージをサーバーへ送信
   if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
     wsRef.current.send(JSON.stringify({ type: "chat", from: s.player.name, text: t }));
   }
@@ -1811,7 +1767,7 @@ function render(ctx) {
   });
 
 
-  // ONLINE_SYNC_RENDER_REMOTE_PLAYERS_V2
+  // 他プレイヤー(リモートプレイヤー)の描画
   Object.values(remotePlayersRef.current || {}).forEach((op) => {
 
     if ((op.mode || "field") !== (s.mode || "field")) return;
@@ -1929,31 +1885,6 @@ function renderMiniMap() {
   ctx.strokeRect(0, 0, w, h);
 }
 
-
-function getAttackCdInfo(ui) {
-  const now = Date.now();
-  const readyAt = Number(ui?.basicAttackReadyAt || 0);
-  const cdMs = BASIC_ATTACK_CD_MS;
-  const remainMs = Math.max(0, readyAt - now);
-  return { active: remainMs > 0, text: remainMs > 0 ? (remainMs / 1000).toFixed(1) + "s" : "OK", ratio: remainMs > 0 ? remainMs / cdMs : 0 };
-}
-function getSkillCdInfo(ui, idx) {
-  const sk = ui?.skills?.[idx];
-  const cd = Math.max(0, Number(sk?.cd || 0));
-  const maxCd = Math.max(1, Number(sk?.maxCd || sk?.cooldown || sk?.cooldownMax || sk?.baseCd || sk?.cdMax || sk?.cd || 1));
-  return { active: cd > 0, text: cd > 0 ? Math.ceil(cd / 60) + "s" : "OK", ratio: cd > 0 ? cd / maxCd : 0 };
-}
-function MobileCdBar({ info, color = "#fbbf24" }) {
-  const pct = Math.max(0, Math.min(100, (info?.ratio || 0) * 100));
-  return (
-    <>
-      <div style={{ marginTop: 3, height: 4, borderRadius: 999, background: "rgba(255,255,255,0.18)", overflow: "hidden", width: "100%" }}>
-        <div style={{ height: "100%", width: pct + "%", background: info?.active ? color : "rgba(74,222,128,0.9)", borderRadius: 999, transition: "width 0.08s linear" }} />
-      </div>
-      <div style={{ marginTop: 2, fontSize: 10, lineHeight: "10px", color: info?.active ? "#fde68a" : "#bbf7d0", fontWeight: 900 }}>{info?.text || "OK"}</div>
-    </>
-  );
-}
 
 // ===== UI return =====
 if (screen === "title") {
@@ -2148,7 +2079,7 @@ return (
     ))}
     <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 4, pointerEvents: "auto", overflowX: "auto" }}>
       {(ui.inventory || []).map((it, i) => (
-        <button key={i} onPointerDown={(e) => { e.preventDefault(); useItem(i); }} style={{ minWidth: 34, height: 34, borderRadius: 10, border: "1px solid rgba(255,255,255,0.16)", background: it.type === "weapon" ? (it.rarity === "legendary" ? "rgba(249,115,22,0.26)" : it.rarity === "rare" ? "rgba(59,130,246,0.22)" : "rgba(251,191,36,0.14)") : "rgba(255,255,255,0.09)", color: "#fff", fontSize: 17, position: "relative" }} title={it.name}>
+        <button key={i} onPointerDown={(e) => { e.preventDefault(); consumeItem(i); }} style={{ minWidth: 34, height: 34, borderRadius: 10, border: "1px solid rgba(255,255,255,0.16)", background: it.type === "weapon" ? (it.rarity === "legendary" ? "rgba(249,115,22,0.26)" : it.rarity === "rare" ? "rgba(59,130,246,0.22)" : "rgba(251,191,36,0.14)") : "rgba(255,255,255,0.09)", color: "#fff", fontSize: 17, position: "relative" }} title={it.name}>
           {it.icon}<span style={{ position: "absolute", right: 3, bottom: 1, fontSize: 9, color: "#ffd700", fontWeight: 900 }}>{it.type === "weapon" ? "+" + it.atk : "x" + it.qty}</span>
         </button>
       ))}
@@ -2200,22 +2131,22 @@ return (
       <div style={{ fontSize: 13, lineHeight: "14px" }}>ATK</div>
       <MobileCdBar info={getAttackCdInfo(ui)} color="#f87171" />
     </button>
-    <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); useSkill(0); }}>
+    <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); castSkill(0); }}>
       {}
       <div style={{ fontSize: 13, lineHeight: "14px" }}>S1</div>
       <MobileCdBar info={getSkillCdInfo(ui, 0)} color={ui?.skills?.[0]?.color || "#a78bfa"} />
     </button>
-    <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); useSkill(1); }}>
+    <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); castSkill(1); }}>
       {}
       <div style={{ fontSize: 13, lineHeight: "14px" }}>S2</div>
       <MobileCdBar info={getSkillCdInfo(ui, 1)} color={ui?.skills?.[1]?.color || "#a78bfa"} />
     </button>
-    <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); useSkill(2); }}>
+    <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); castSkill(2); }}>
       {}
       <div style={{ fontSize: 13, lineHeight: "14px" }}>S3</div>
       <MobileCdBar info={getSkillCdInfo(ui, 2)} color={ui?.skills?.[2]?.color || "#a78bfa"} />
     </button>
-    <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); useSkill(3); }}>
+    <button style={{ ...mobileActionBtnStyle(), height: 58, padding: "6px 7px", display: "flex", flexDirection: "column", justifyContent: "center", alignItems: "center" }} onPointerDown={(e) => { e.preventDefault(); castSkill(3); }}>
       {}
       <div style={{ fontSize: 13, lineHeight: "14px" }}>S4</div>
       <MobileCdBar info={getSkillCdInfo(ui, 3)} color={ui?.skills?.[3]?.color || "#a78bfa"} />
@@ -2271,7 +2202,7 @@ return (
           <div style={{ fontSize: 11, color: "#64748b", marginBottom: 8 }}>スキル [1][2][3][4]</div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8 }}>
             {ui.skills.map((sk, i) => (
-              <button key={i} onClick={() => useSkill(i)} style={btnStyle(sk.color)}>
+              <button key={i} onClick={() => castSkill(i)} style={btnStyle(sk.color)}>
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
                   <span>[{i + 1}] {sk.name}</span>
                   <span style={{ color: "#94a3b8" }}>{sk.mp}MP</span>
@@ -2289,7 +2220,7 @@ return (
           <div style={{ fontSize: 11, color: "#64748b", marginBottom: 8 }}>インベントリ（クリックで使用）</div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             {ui.inventory.map((it, i) => (
-              <button key={i} onClick={() => useItem(i)} style={{ width: 48, height: 48, borderRadius: 12, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(255,255,255,0.06)", cursor: "pointer", position: "relative", fontSize: 20 }}>
+              <button key={i} onClick={() => consumeItem(i)} style={{ width: 48, height: 48, borderRadius: 12, border: "1px solid rgba(255,255,255,0.15)", background: "rgba(255,255,255,0.06)", cursor: "pointer", position: "relative", fontSize: 20 }}>
                 {it.icon}
                 <span style={{ position: "absolute", right: 6, bottom: 3, fontSize: 10, color: "#ffd700", fontWeight: 900 }}>x{it.qty}</span>
               </button>

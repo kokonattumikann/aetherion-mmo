@@ -1,7 +1,7 @@
 // utils/maps.js — マップ生成
 // ★ フィールドマップを変えたい → generateFieldMap を編集
 // ★ server.cjs の buildFieldMap も同じ内容にすること（敵の動きがずれる）
-import { TILE_TYPES, COLS, ROWS, TILE } from "../constants.js";
+import { TILE_TYPES, COLS, ROWS } from "../constants.js";
 import { uid } from "./helpers.js";
 
 export function generateFieldMap() {

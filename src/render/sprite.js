@@ -1,5 +1,5 @@
 // render/sprite.js — プレイヤースプライト描画
-import { DIR } from "../constants.js";
+import { DIR, CLASSES } from "../constants.js";
 
 function drawPixel(ctx, x, y, s, color) { ctx.fillStyle = color; ctx.fillRect(x, y, s, s); }
 export function classPalette(clsKey) {
