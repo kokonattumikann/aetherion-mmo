@@ -12,22 +12,29 @@ if errorlevel 1 (
 git add .
 
 git diff --cached --quiet
-if errorlevel 1 (
-    git commit -m "update"
-    if errorlevel 1 (
-        echo ERROR: commit failed.
-        pause
-        exit /b 1
-    )
-    git push
-    if errorlevel 1 (
-        echo ERROR: push failed.
-        pause
-        exit /b 1
-    )
-    echo Done.
-) else (
+if not errorlevel 1 (
     echo No changes.
+    pause
+    exit /b 0
 )
 
+set "MSG="
+set /p MSG="Commit message: "
+if "%MSG%"=="" set "MSG=update"
+
+git commit -m "%MSG%"
+if errorlevel 1 (
+    echo ERROR: commit failed.
+    pause
+    exit /b 1
+)
+
+git push
+if errorlevel 1 (
+    echo ERROR: push failed.
+    pause
+    exit /b 1
+)
+
+echo Done.
 pause
