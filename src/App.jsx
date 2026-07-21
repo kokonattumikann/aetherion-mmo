@@ -1648,45 +1648,6 @@ function render(ctx) {
     }
   }
 
-
-  // VFX_CHESTS_RENDER
-  if (s.chests) {
-    s.chests.forEach((ch) => {
-      const x = ch.x - cam.x;
-      const y = ch.y - cam.y;
-      if (x < -TILE || x > BASE_W + TILE || y < -TILE || y > BASE_H + TILE) return;
-      ctx.fillStyle = "rgba(0,0,0,0.28)";
-      ctx.beginPath();
-      ctx.ellipse(x, y + 13, 17, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = ch.opened ? "#6b7280" : "#b45309";
-      ctx.fillRect(x - 14, y - 8, 28, 20);
-      ctx.fillStyle = ch.opened ? "#9ca3af" : "#f59e0b";
-      ctx.fillRect(x - 14, y - 13, 28, 8);
-      ctx.strokeStyle = "rgba(0,0,0,0.45)";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(x - 14, y - 13, 28, 28);
-      if (!ch.opened) {
-        ctx.fillStyle = "#fde68a";
-        ctx.fillRect(x - 3, y - 2, 6, 7);
-      }
-    });
-  }
-
-
-  if (s.chests) {
-    s.chests.forEach((ch) => {
-      const x = ch.x - cam.x, y = ch.y - cam.y;
-      if (x < -TILE || x > BASE_W + TILE || y < -TILE || y > BASE_H + TILE) return;
-      ctx.fillStyle = "rgba(0,0,0,0.28)"; ctx.beginPath(); ctx.ellipse(x, y + 13, 17, 6, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = ch.opened ? "#6b7280" : "#b45309"; ctx.fillRect(x - 14, y - 8, 28, 20);
-      ctx.fillStyle = ch.opened ? "#9ca3af" : "#f59e0b"; ctx.fillRect(x - 14, y - 13, 28, 8);
-      ctx.strokeStyle = "rgba(0,0,0,0.5)"; ctx.lineWidth = 2; ctx.strokeRect(x - 14, y - 13, 28, 28);
-      if (!ch.opened) { ctx.fillStyle = "#fde68a"; ctx.fillRect(x - 3, y - 2, 6, 7); }
-    });
-  }
-
-
   const chestList = s.chests || s.field?.chests || [];
   if (chestList.length) {
     chestList.forEach((ch) => {
