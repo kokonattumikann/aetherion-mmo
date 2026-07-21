@@ -1309,9 +1309,12 @@ function applyChestReward(st, msg) {
   const r = msg.reward;
   const p = st.player;
   const rewardKey = String(msg.chestId || "") + ":" + JSON.stringify(r);
-  if (!window.__chestRewardSeenFix57) window.__chestRewardSeenFix57 = {};
-  if (msg.chestId && window.__chestRewardSeenFix57[rewardKey]) return;
-  if (msg.chestId) window.__chestRewardSeenFix57[rewardKey] = Date.now();
+  if (msg.chestId) {
+    if (!st.__seenChestRewards) st.__seenChestRewards = new Set();
+    if (st.__seenChestRewards.size >= 500 && !st.__seenChestRewards.has(rewardKey)) st.__seenChestRewards.clear();
+    if (st.__seenChestRewards.has(rewardKey)) return;
+    st.__seenChestRewards.add(rewardKey);
+  }
 
   if (r.kind === "gold") {
     const gold = Number(r.gold || 0);
