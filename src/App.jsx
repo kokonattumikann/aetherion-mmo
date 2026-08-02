@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BASIC_ATTACK_CD_MS, SAVE_KEY, MAX_DUNGEON_FLOORS, DOWNED_GRACE_MS, TILE, COLS, ROWS, VIEW_COLS, VIEW_ROWS, BASE_W, BASE_H, PANEL_W, DIR, TILE_TYPES, MONSTER_TYPES, ITEM_TYPES, WEAPON_TYPES, CLASSES } from "./constants.js";
 import { uid, randInt, clamp, dist, tileAt, isPassableTile, isProjectilePassable, dirVec, tileColor } from "./utils/helpers.js";
 import { generateFieldMap } from "./utils/maps.js";
@@ -146,6 +146,12 @@ function MMO() {
   useEffect(() => {
     if (screen !== "game") return;
     const down = async (e) => {
+      const target = e.target;
+      const isTyping =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable;
+      if (isTyping) return;
       keysRef.current[e.key] = true;
       if (!mute && sfxRef.current && !audioUnlockedRef.current) {
         audioUnlockedRef.current = true;
@@ -249,7 +255,7 @@ function MMO() {
           mm.hurt = 12;
           mm._lastHp = mm.hp;
           const dd = typeof msg.dmg === "number" ? msg.dmg : Math.max(0, Math.round(old - mm.hp));
-          if (dd > 0) {
+          if (dd > 0 && msg.attackerId !== onlineIdRef.current) {
             spawnFloatingText(st, mm.x, mm.y - 24, "-" + dd, "#e2e8f0");
             spawnParticles(st, mm.x, mm.y, "#e2e8f0", 8);
           }
@@ -788,14 +794,16 @@ function updateMonsters() {
   }
 
   function spawnFloatingText(s, x, y, text, color) {
-
-  const textStr = String(text ?? "");
-  const colorStr = String(color ?? "").toLowerCase();
-  if ((textStr === "-1" || textStr === "−1") && !colorStr.includes("ef4444") && !colorStr.includes("f87171") && !colorStr.includes("red")) {
-    return;
-  }
-
-    s.floatingTexts.push({ x, y, text, color, life: 60, maxLife: 60, alpha: 1 });
+    if (!s) return;
+    s.floatingTexts.push({
+      x,
+      y,
+      text: String(text ?? ""),
+      color,
+      life: 60,
+      maxLife: 60,
+      alpha: 1,
+    });
   }
 
   function allyTargets(s, includeDead = false) {
