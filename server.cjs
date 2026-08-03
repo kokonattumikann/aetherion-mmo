@@ -1,4 +1,4 @@
-// ============================================================
+﻿// ============================================================
 // server.cjs — Eternal Quest サーバー
 // WebSocketでプレイヤー・モンスター・宝箱の状態を同期する
 // ============================================================
@@ -353,7 +353,7 @@ wss.on("connection", (ws) => {
       return;
     }
     if (msg.type === "skillProjectile") {
-      broadcast({ type: "skillProjectile", id, mode: msg.mode || players.get(id)?.mode || "field", x: nnum(msg.x), y: nnum(msg.y), vx: nnum(msg.vx), vy: nnum(msg.vy), color: msg.color || "#fbbf24", life: nnum(msg.life, 60), size: nnum(msg.size, 5), kind: msg.kind || "projectile" }, ws);
+      broadcast({ type: "skillProjectile", id, projectileId: String(msg.projectileId || "").slice(0, 80), mode: msg.mode || players.get(id)?.mode || "field", x: nnum(msg.x), y: nnum(msg.y), vx: nnum(msg.vx), vy: nnum(msg.vy), color: msg.color || "#fbbf24", life: nnum(msg.life, 60), size: nnum(msg.size, 5), kind: msg.kind || "projectile" }, ws);
       return;
     }
     if (msg.type === "particleFx") {
@@ -431,7 +431,10 @@ wss.on("connection", (ws) => {
         }
       }
 
-      broadcast({ type: "monsterState", monster: m, dmg, attackerId: id });
+      const effectColor = /^#[0-9a-fA-F]{6}$/.test(String(msg.effectColor || "")) ? String(msg.effectColor) : "#e2e8f0";
+      const projectileId = String(msg.projectileId || "").slice(0, 80);
+      const attackKind = String(msg.attackKind || "attack").slice(0, 24);
+      broadcast({ type: "monsterState", monster: m, dmg, attackerId: id, effectColor, projectileId, attackKind });
       return;
     }
 

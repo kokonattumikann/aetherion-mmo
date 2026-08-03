@@ -255,9 +255,15 @@ function MMO() {
           mm.hurt = 12;
           mm._lastHp = mm.hp;
           const dd = typeof msg.dmg === "number" ? msg.dmg : Math.max(0, Math.round(old - mm.hp));
+          if (msg.projectileId) {
+            st.remoteProjectiles = (st.remoteProjectiles || []).filter((pr) =>
+              !(String(pr.id) === String(msg.projectileId) && pr.ownerId === msg.attackerId)
+            );
+          }
           if (dd > 0 && msg.attackerId !== onlineIdRef.current) {
-            spawnFloatingText(st, mm.x, mm.y - 24, "-" + dd, "#e2e8f0");
-            spawnParticles(st, mm.x, mm.y, "#e2e8f0", 8);
+            const effectColor = msg.effectColor || "#e2e8f0";
+            spawnFloatingText(st, mm.x, mm.y - 24, "-" + dd, effectColor);
+            spawnParticles(st, mm.x, mm.y, effectColor, 8);
           }
         }
       }
@@ -302,7 +308,9 @@ function MMO() {
 
       if (msg.type === "attackFx" && st) {
         if ((msg.mode || "field") === (st.mode || "field") && msg.id !== onlineIdRef.current) {
-          if (typeof msg.x === "number" && typeof msg.y === "number") spawnParticles(st, msg.x, msg.y, msg.color || "#e2e8f0", Math.max(8, Math.floor((msg.count || 12) * 0.6)));
+          if (msg.kind === "melee" && typeof msg.x === "number" && typeof msg.y === "number") {
+            spawnParticles(st, msg.x, msg.y, msg.color || "#e2e8f0", Math.max(8, Math.floor((msg.count || 12) * 0.6)));
+          }
           if (typeof msg.tx === "number" && typeof msg.ty === "number") spawnParticles(st, msg.tx, msg.ty, msg.color || "#e2e8f0", msg.count || 14);
         }
       }
@@ -323,7 +331,8 @@ function MMO() {
         if ((msg.mode || "field") === (st.mode || "field") && msg.id !== onlineIdRef.current) {
           st.remoteProjectiles = st.remoteProjectiles || [];
           st.remoteProjectiles.push({
-            id: "rp_" + Date.now() + "_" + Math.random(),
+            id: String(msg.projectileId || ("rp_" + Date.now() + "_" + Math.random())),
+            ownerId: msg.id,
             x: Number(msg.x) || 0,
             y: Number(msg.y) || 0,
             vx: Number(msg.vx) || 0,
@@ -730,7 +739,7 @@ function updateMonsters() {
           sendAttackFx(m, pr.color, pr.kind || "projectile");
           !mute && sfxRef.current?.play("hit");
           if (pr.kind === "slow") m.slow = 120;
-          syncMonsterState(m);
+          syncMonsterState(m, { color: pr.color, projectileId: pr.id, attackKind: pr.kind || "projectile" });
           if (m.hp <= 0) { if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) m.hp = 1; else killMonster(m); }
           if (!pr.pierce) pr.life = 0;
         }
@@ -1252,6 +1261,7 @@ function sendSkillProjectile(pr) {
   wsRef.current.send(JSON.stringify({
     type: "skillProjectile",
     id: onlineIdRef.current,
+    projectileId: String(pr.id || ""),
     mode: st.mode || "field",
     x: Number(pr.x || 0),
     y: Number(pr.y || 0),
@@ -1383,13 +1393,13 @@ function applyServerWorld(msg) {
   if (Array.isArray(msg.fieldChests) && st.mode === "field") { st.field.chests = msg.fieldChests.map(ch=>({id:ch.id,x:ch.x,y:ch.y,opened:!!ch.opened,reward:ch.reward})); st.chests = st.field.chests; }
   if (Array.isArray(msg.dungeonChests) && st.mode === "dungeon" && !Array.isArray(msg.dungeonFloors)) { st.chests = msg.dungeonChests.map(ch=>({id:ch.id,x:ch.x,y:ch.y,opened:!!ch.opened,reward:ch.reward})); if (!st.dungeon) st.dungeon = {}; st.dungeon.chests = st.chests; }
 }
-function sendHitMonster(m, dmg) { if (!m || !m.serverOwned || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return false; wsRef.current.send(JSON.stringify({ type: "hitMonster", id: m.id, dmg: Math.max(1, Math.round(dmg || 1)) })); return true; }
+function sendHitMonster(m, dmg, effect = {}) { if (!m || !m.serverOwned || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return false; wsRef.current.send(JSON.stringify({ type: "hitMonster", id: m.id, dmg: Math.max(1, Math.round(dmg || 1)), effectColor: effect.color, projectileId: effect.projectileId, attackKind: effect.attackKind })); return true; }
 // モンスターへのダメージ差分をサーバーへ送信し、サーバー側の最新HPが届くまでローカルHPを一旦戻しておく
 // (サーバーは "hitMonster" というメッセージ形式でしかダメージを受け付けないため、この形式で送る)
-function syncMonsterState(m) {
+function syncMonsterState(m, effect = {}) {
   const before = m?._lastHp ?? m?.maxHp ?? 1;
   const dmg = Math.max(1, Math.round(before - (m?.hp ?? before)) || 1);
-  if (sendHitMonster(m, dmg) && m) m.hp = Math.max(1, before);
+  if (sendHitMonster(m, dmg, effect) && m) m.hp = Math.max(1, before);
 }
 function syncChestOpen(ch) { if (!ch || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return false; wsRef.current.send(JSON.stringify({ type: "openChest", id: ch.id })); return true; }
 // SERVER_AUTHORITATIVE_WORLD_HELPERS
@@ -1413,7 +1423,7 @@ function applyAOE(cx, cy, radius, dmg, color, opts = {}) {
       spawnFloatingText(s, m.x, m.y - 24, `${crit ? "CRIT " : ""}-${real}`, crit ? "#f97316" : color);
       spawnParticles(s, m.x, m.y, color, 10);
       sendAttackFx(m, color, "skill");
-      syncMonsterState(m);
+      syncMonsterState(m, { color, attackKind: "skill" });
       if (m.hp <= 0) { if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) m.hp = 1; else killMonster(m); }
     }
   });

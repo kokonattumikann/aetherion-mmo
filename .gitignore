@@ -37,3 +37,5 @@ desktop.ini
 # キャッシュ
 .cache/
 .vite/
+
+verification.log
