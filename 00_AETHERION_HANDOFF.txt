@@ -1,0 +1,232 @@
+﻿AETHERION MMO ORCHESTRATOR HANDOFF
+Updated: 2026-08-07
+Status: Current handoff for Microsoft 365 Copilot Notebook and new Copilot chats
+
+1. PURPOSE
+This file preserves the current aetherion-mmo orchestration state across new Copilot chats and Copilot Notebook sessions.
+Treat this file as an operational handoff, not as live source code or a live Git status report.
+
+2. PROJECT
+- Project: aetherion-mmo
+- In-game title: Eternal Quest
+- Type: browser-based top-down 2D action RPG / lightweight MMO
+- Client: React 19, Vite 8, Canvas
+- Server: Node.js, ws, WebSocket
+- Local working folder: C:\Users\kakik\OneDrive - 崇城大学\Microsoft Copilot Chat ファイル\aetherion-mmo
+- Development start: npm run dev
+- Online start: run_online.bat
+
+3. SOURCE OF TRUTH
+Read in this order:
+1. PROJECT.md: architecture, priorities, development principles
+2. PROGRESS.md: completed work, current baseline, next work, remaining backlog
+3. AGENTS.md: shared AI development rules
+4. Relevant source files for the current task
+5. README.md only when setup or launch instructions are needed
+
+Do not treat this handoff file, Copilot Memory, chat history, Notebook summaries, or AETHERION_COPILOT_CONTEXT.txt as a replacement for the current source files.
+
+4. ROLE DIVISION
+Microsoft 365 Copilot:
+- Development orchestrator
+- Clarify intent and constraints
+- Design and prioritize work
+- Select files that must be inspected
+- Prepare safe execution prompts for Antigravity
+- Review implementation reports, validation results, git status, and git diff
+- Do not assume the role of the primary local implementer
+
+Antigravity:
+- Primary local implementation agent
+- Read current local source
+- Make only the approved minimum changes
+- Run validation
+- Return exact changed files, commands, results, git status, and git diff summary
+
+GitHub Copilot CLI:
+- Auxiliary GitHub-connected work and independent cross-checking when useful
+
+VS Code Copilot:
+- Input and editing assistance
+
+5. SAFETY RULES
+- Protect all existing uncommitted changes.
+- Do not instruct git reset, git clean, or git stash.
+- Do not commit or push unless explicitly requested.
+- Do not add or update dependencies unless explicitly requested.
+- Do not delete, move, or rename files unless explicitly requested.
+- Do not edit .git, node_modules, dist, or backup files.
+- Do not rewrite App.jsx wholesale.
+- Before proposing changes, state target, reason, impact scope, and verification method.
+- Client/server duplicated definitions must be inspected on both sides before changes.
+- Do not hide failed checks or report completion without validation.
+- Batch and command-file comments must remain English-only.
+
+6. EVIDENCE DISCIPLINE
+Always distinguish:
+- Source text confirmed: the relevant original section was actually retrieved.
+- Search snippet: only a partial indexed fragment was retrieved.
+- Automatic summary: generated description, not source verification.
+- User-provided observation: reported by the user but not independently opened.
+- Inference: reasoned conclusion, not directly verified.
+- Not retrieved: do not fill from memory or general knowledge.
+
+Never report a file as fully verified merely because its name, summary, first lines, or isolated snippets were found.
+
+7. CURRENT DOCUMENTED BASELINE
+The following is recorded in PROGRESS.md and is not a live Git check:
+- Latest documented verified commit: d94191c
+- Later online visual synchronization changes were recorded as uncommitted.
+- Documented automatic checks: ESLint 5 errors / 3 warnings, production build succeeded, git diff --check passed with line-ending warnings.
+- A live git status and git diff must be obtained again before any new change.
+
+8. COMPLETED WORK RECORDED IN PROGRESS.md
+- P1-01: duplicate damage number display fixed
+- P1-02: legitimate 1-damage display fixed
+- P1-03: game controls ignored while typing in chat
+- P1-07: multiplayer projectile hit/disappearance synchronization
+- P1-08: online attack-effect color synchronization
+- P1-09: removed incorrect origin particle for ranged hits
+- Development verification workflow and PROJECT.md were added
+- Earlier chest-render duplication and applyChestReward global pollution were cleaned up
+
+9. NEXT WORK RECORDED IN PROGRESS.md
+- Organize the online effect synchronization work and prepare it for commit
+- Keep verify_project.ps1
+- Add verification.log to .gitignore
+- Decide how local .bak files are retained
+- Re-run checks before any commit or push
+- Fix the existing five ESLint errors as a separate task
+
+The instruction to delete temporary scripts or backups in old PROGRESS.md is historical project text. Do not delete anything without a fresh explicit request.
+
+10. OPEN BACKLOG
+P0, required before public online operation:
+- P0-01 server-authoritative damage and attack validation
+- P0-02 player state and movement validation
+- P0-03 healing, revive, chest, and chat validation
+
+P1 visible issues:
+- P1-04 field enemies do not respawn online
+- P1-05 enemies enter towns and shops
+- P1-06 online/offline behavior and damage calculations differ
+- Remote player movement can appear jerky
+
+P2 combat/performance:
+- Delta-time update
+- Poison Blade damage over time
+- Ambush damage
+- Piercing projectile repeated-hit prevention
+- Shared critical logic for Eagle Eye
+- Online slow effect in server AI
+- Chest TTL and maximum count
+- Replace 250 ms full-world rebroadcast with delta synchronization
+
+P3 maintainability:
+- Incremental App.jsx split
+- Remove duplicated tile rendering and client/server definitions
+- CSS warning/duplication cleanup
+- Mojibake comment repair
+- Automated tests and GitHub Actions
+
+11. APP.JSX REFACTORING POLICY
+App.jsx is about 2000 lines and has concentrated responsibilities.
+Do not replace it wholesale.
+Preferred gradual extraction order documented in PROJECT.md:
+- game/save.js
+- game/combat.js
+- game/inventory.js
+- components/
+- net/
+- game/skills.js and game/projectiles.js
+- game/update.js
+- render/worldRenderer.js and render/minimapRenderer.js
+The goal is clear responsibility and dependency direction, not merely fewer lines.
+
+12. DUPLICATED DEFINITIONS
+Client and server currently duplicate tile definitions, map generation, and monster base data.
+Relevant locations include:
+- src/constants.js
+- src/utils/maps.js
+- server.cjs
+Any related change requires checking each applicable location.
+
+13. COPILOT AND NOTEBOOK EXPERIMENT RESULTS
+Verified through user-run experiments in this conversation:
+- Pasting a SharePoint or OneDrive folder link into a Notebook chat did not give the Notebook access to the folder contents.
+- In the user's current Notebook UI, folders could be browsed but the whole folder could not be selected as a Notebook reference.
+- Adding this long Copilot conversation to the Notebook produced a reference indication, but the Notebook later reported that it could not retrieve or search the added conversation body.
+- Therefore, adding a chat to the Notebook is not accepted as a dependable transfer of conversation memory in this environment.
+- AETHERION_COPILOT_CONTEXT.txt was generated with 33 included files, 11,818 lines, and no generation errors.
+- Notebook retrieval from that large TXT was incomplete. App.jsx imports were partly retrieved, while server.cjs, constants.js, the manifest, live Git snapshot, and bundle error section were initially unavailable.
+- A normal Microsoft 365 Copilot Chat using GPT-5.6 Think reached more locations in the large TXT after repeated targeted retrieval.
+- That chat first claimed all 33 files had been fully read, then withdrew the claim after verification.
+- Under a strict check, only stop.bat and verify_project.ps1 were confirmed at both beginning and end.
+- This proves that reaching the manifest and document ending is not the same as verifying all source sections.
+- The query asking for all MONSTER_TYPES keys was interpreted ambiguously as object property names rather than monster entries. Future questions must specify whether they mean array entries, object keys, or property names.
+
+14. CURRENT RECOMMENDED MEMORY ARCHITECTURE
+Use multiple layers:
+- Copilot Memory: stable user preferences and tool-role division only
+- Custom instructions: permanent behavior and safety rules
+- PROJECT.md / PROGRESS.md / AGENTS.md: authoritative project memory
+- This handoff file: decisions, experiments, limitations, and current orchestration state
+- Notebook: persistent planning workspace using supported reference files
+- Normal GPT-5.6 Think chat: high-load source investigation and cross-file review
+- Antigravity: current local source inspection, implementation, and validation
+
+15. NOTEBOOK REFERENCE SET
+Recommended supported reference files:
+- 00_AETHERION_HANDOFF.txt
+- 01_AETHERION_PROJECT.txt
+- 02_AETHERION_CLIENT.txt
+- 03_AETHERION_SERVER.txt
+
+If only one file is added first, use 00_AETHERION_HANDOFF.txt.
+Do not rely on a ZIP or on the added chat conversation as the only knowledge source.
+
+16. NEW CHAT STARTUP
+At the start of a new aetherion-mmo conversation:
+1. Read PROJECT.md, PROGRESS.md, AGENTS.md, and this handoff.
+2. Report which source was fully retrieved, partially retrieved, summarized, or unavailable.
+3. State that live Git status is not yet known.
+4. Ask for or identify the current task.
+5. Select only the source files needed for that task.
+6. Retrieve those source sections before finalizing an Antigravity prompt.
+
+17. ANTIGRAVITY PROMPT STRUCTURE
+1. Purpose
+2. Current assumptions
+3. Allowed files and folders
+4. Prohibited operations
+5. Pre-work Git checks
+6. Investigation procedure
+7. Minimum necessary change
+8. Lint, build, and task-specific validation
+9. git status and git diff review
+10. Required completion report
+11. Stop conditions for uncertainty or risk
+
+18. REQUIRED VALIDATION AFTER CHANGE
+At minimum, when applicable:
+- npm run lint
+- npm run build
+- git diff --check
+- git status
+- git diff
+- Manual title -> character selection -> game-screen path
+- Task-specific manual check
+- For online behavior, use two clients when practical
+
+19. STALE OR NON-AUTHORITATIVE ITEMS
+- README.md is still the generic React + Vite template and is not a sufficient project handoff.
+- AETHERION_AI_REPORT.txt and verification.log are historical reports, not live status.
+- tunnel.log is operational output, not project memory.
+- AETHERION_COPILOT_CONTEXT.txt is a search bundle and snapshot, not proof that every included file was read.
+- Any Git status embedded in generated context is stale immediately after later local changes.
+
+20. UPDATE RULE
+At the end of meaningful work:
+- Update PROGRESS.md with changes, checks, manual validation, remaining issues, and next work.
+- Update this handoff only when role division, safety policy, memory architecture, confirmed platform limitation, or orchestration workflow changes.
+- Regenerate Notebook source bundles after source changes when those bundles are in use.
